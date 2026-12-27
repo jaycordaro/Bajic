@@ -35,12 +35,25 @@ class Hit:
     where: tuple             # (file, line)
     text: str                # that source line
     box: str = None          # path of the instance, if the place is a port connection
+    code: bool = False       # whether it is in an assign, a procedure, a gate or a declaration
+
+
+@dataclass
+class Code:
+    """Code that drives or reads some bits of a signal, for active.py."""
+    body: object             # _Body of the module that holds it
+    node: object             # slang symbol: the assign, procedure, gate, function or signal
+    kind: str
+    key: tuple               # of the signal, as it is known there
+    signal: str
+    bits: tuple              # the traced bits of that signal
 
 
 @dataclass
 class Result:
     hits: list = field(default_factory=list)
     truncated: bool = False
+    code: list = field(default_factory=list)     # Code of the hits that are code
 
 
 @dataclass
@@ -52,6 +65,7 @@ class _Use:
     signal: str
     loc: object
     box: str = None
+    node: object = None
 
 
 @dataclass
@@ -152,6 +166,7 @@ class _Body:
             self._member(s)
 
     def _member(self, s):
+        self._node = s
         if s.kind == K.ContinuousAssign:
             self._scan(s, "assign")
         elif s.kind == K.ProceduralBlock:
@@ -229,7 +244,7 @@ class _Body:
     def _add(self, symbol, bits, write, kind, loc, box=None):
         key = _key(symbol)
         self.uses.setdefault(key, []).append(
-            _Use(key, bits, write, kind, symbol.hierarchicalPath, loc, box))
+            _Use(key, bits, write, kind, symbol.hierarchicalPath, loc, box, self._node))
 
     def _scan(self, node, kind, box=None):
         """Record every signal that an expression, statement or block reads or writes."""
@@ -405,18 +420,19 @@ class Tracer:
                     queue.append(child)
         return list(found.values())
 
-    def trace(self, symbols, direction):
-        """`symbols`: signals, interface instances or arrays of them."""
+    def trace(self, symbols, direction, bits=WHOLE):
+        """`symbols`: signals, interface instances or arrays of them. `bits`: (lowest, highest)."""
         drivers = direction == DRIVERS
-        result, known, seen = Result(), set(), set()
-        queue = deque((s, WHOLE) for s in _signals(symbols))
+        result, known, seen, code = Result(), set(), set(), set()
+        queue = deque((s, bits) for s in _signals(symbols))
 
-        def hit(module, kind, signal, loc, box=None):
+        def hit(module, kind, signal, loc, box=None, code=False):
             where = self.design.locate(loc)
             same = module.path, kind, signal, where, box
             if same not in known:
                 known.add(same)
-                result.hits.append(Hit(module, kind, signal, where, self._line(where), box))
+                result.hits.append(Hit(module, kind, signal, where, self._line(where), box,
+                                       code))
 
         while queue:
             if len(result.hits) >= LIMIT:
@@ -438,7 +454,11 @@ class Tracer:
             for body in bodies:
                 for u in body.uses.get(key, ()):
                     if u.write == drivers and _overlap(u.bits, bits):
-                        hit(body.module, u.kind, u.signal, u.loc, u.box)
+                        hit(body.module, u.kind, u.signal, u.loc, u.box, code=True)
+                        same = body.module.path, u.node.location.offset, id(u.node), key, bits
+                        if same not in code:
+                            code.add(same)
+                            result.code.append(Code(body, u.node, u.kind, key, u.signal, bits))
                 for c, piece in body.by_signal.get(key, ()):
                     inner = piece.inward(bits)
                     if inner is None or c.dir == (_IN if drivers else _OUT):

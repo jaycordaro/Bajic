@@ -131,12 +131,12 @@ def test_panel(window):
     assert "always_ff" in window.source.editor.textCursor().block().text()
     assert e.start.name in window.info.text()
 
-    # A trace takes its place, and a schematic of the same module is another compilation.
+    # A trace does not hide it, and a schematic of the same module is another compilation.
     signal = window.index.signals(window.design.find("soc_top.u_cpu"), "stall")
     window.trace("stall", signal, "drivers")
-    assert window.estimate_view.isHidden() and not window.traces.isHidden()
+    assert window.traces.isVisible() and not window.estimate_view.isHidden()
     window.show_estimate(window.design.find("soc_top.u_cpu"))
-    assert not window.compiler.running and window.traces.isHidden()
+    assert not window.compiler.running
     window.show_schematic(window.design.find("soc_top.u_cpu"))
     wait(window)
     assert window.schematic and not window.told
