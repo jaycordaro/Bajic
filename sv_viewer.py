@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInp
                              QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog,
                              QPushButton, QSplitter, QToolBar, QVBoxLayout, QWidget)
 
+import active
 import asm_link
 import estimate
 import liberty
@@ -111,6 +112,7 @@ class Window(QMainWindow):
         self.waves.scope_wanted.connect(self.choose_scope)
         self.waves.close_wanted.connect(self.close_waves)
         self.waves.canvas.chosen.connect(self.show_row)
+        self.waves.canvas.driver_wanted.connect(self._row_driver)
         self.waves.moved.connect(self._show_values)
         self.source.editor.note = self._note
         self.diagram.value_size = self._value_size
@@ -703,6 +705,7 @@ class Window(QMainWindow):
                 row.signal = next((x for x in self.link.signals(s) if x.path == row.path), None)
                 if row.signal:
                     row.signal.radix = row.radix
+        self.finder = active.Finder(self.tracer, self.link) if self.link else None
         self.waves.show_dump(self.dump, self._waves_note())
 
     def _waves_note(self):
@@ -749,6 +752,9 @@ class Window(QMainWindow):
 
     def _waves_menu(self, menu, name, symbols, box=None):
         if self.link:
+            if box is None and len(symbols) == 1 and self.link.signal(tracing._real(symbols[0])):
+                menu.addAction(f"Trace active driver of {name}",
+                               lambda: self.trace_active(name.replace("&&", "&"), symbols[0]))
             menu.addAction(f"Add {name} to the waves",
                            lambda: self._add_waves(self._ports(box.target) if box else symbols))
 
@@ -769,6 +775,39 @@ class Window(QMainWindow):
             self.source.show_file(*self.design.locate(s.location), html.escape(module.module), module)
         self.info.setText(f"<b>{html.escape(row.path)}</b>"
                           + ("" if drawn else ": not drawn as a wire in this diagram"))
+
+    def _row_symbol(self, row):
+        """The slang symbol of a signal in the waves; None for an element of an array."""
+        module = self._parent_of(row.base)
+        names = [row.path] if module else []
+        for s in (x for p in names for x in self.index.signals(module, p[len(module.path) + 1:])):
+            if self.link.signal(s) is row.signal:
+                return s
+        return None
+
+    def _row_driver(self, row):
+        symbol = self._row_symbol(row)
+        if symbol is None:
+            self.info.setText("The driver of one element of an array cannot be found")
+        else:
+            self.trace_active(row.path, symbol)
+
+    def trace_active(self, name, symbol):
+        """Go to the code that gave a signal its value at the cursor, and to the time it did."""
+        symbol = tracing._real(symbol)
+        answer = self.finder.find(symbol, self.waves.cursor)
+        if answer is None:
+            self.info.setText(f"{html.escape(name)} has no value yet at the cursor")
+            return
+        signal = self.link.signal(symbol)
+        if answer.old:
+            change = f"{signal.shown(answer.old)}→{signal.shown(answer.new)} at " \
+                     f"{self.dump.time_text(answer.time)}"
+        else:
+            change = f"{signal.shown(answer.new)} since the start"
+        self.estimate_view.hide()
+        self.traces.show_active(name, answer, change)
+        self.waves.canvas.set_cursor(answer.time, reveal=True)
 
     def _net_signal(self, net):
         """The waves.Signal of a net that stands for exactly one whole signal, or None."""

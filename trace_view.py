@@ -44,6 +44,21 @@ class TraceView(QWidget):
         self.list.blockSignals(False)
         self.hide()
 
+    def show_active(self, name, answer, change):
+        """What gave a signal its value; `change` says in words what and when."""
+        self.clear()
+        many = "s" * (len(answer.hits) != 1)
+        what = f"Active driver{many}" if answer.sure else f"Possible driver{many}"
+        note = ""
+        if not answer.sure and answer.missing:
+            some = ", ".join(answer.missing[:3]) + "…" * (len(answer.missing) > 3)
+            note = f"; not recorded: {html.escape(some)}"
+        elif answer.differs:
+            note = "; <b>this code gives another value</b>, so the source may not be what was simulated"
+        self.title.setText(f"{what} of <b>{html.escape(name)}</b>, {html.escape(change)}{note}")
+        self.title.setToolTip(self.title.text())
+        self._fill(answer.hits)
+
     def show_result(self, name, direction, result):
         self.clear()
         name, count = html.escape(name), len(result.hits)
@@ -53,7 +68,11 @@ class TraceView(QWidget):
         else:
             some = "first " if result.truncated else ""
             self.title.setText(f"{direction.capitalize()} of <b>{name}</b> ({some}{count})")
-        for h in result.hits:
+        self.title.setToolTip("")
+        self._fill(result.hits)
+
+    def _fill(self, hits):
+        for h in hits:
             file, line = h.where
             item = QTreeWidgetItem([h.module.path, h.signal.rpartition(".")[2], h.kind,
                                     f"{Path(file).name}:{line}", h.text])
@@ -66,7 +85,7 @@ class TraceView(QWidget):
         self.show()
         # Make room for the list now: the source pane scrolls to a line by its current height.
         QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
-        if count == 1:
+        if len(hits) == 1:
             self.list.setCurrentItem(self.list.topLevelItem(0))
 
     def _choose(self, item, _=None):

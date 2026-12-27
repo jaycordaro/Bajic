@@ -34,6 +34,7 @@ class Row:
 class WaveCanvas(QAbstractScrollArea):
     cursor_moved = pyqtSignal()
     chosen = pyqtSignal(object)               # Row, double-clicked
+    driver_wanted = pyqtSignal(object)        # Row
 
     def __init__(self, colors):
         super().__init__()
@@ -300,6 +301,8 @@ class WaveCanvas(QAbstractScrollArea):
             self.zoom(2)
         elif key == Qt.Key.Key_Minus:
             self.zoom(0.5)
+        elif key == Qt.Key.Key_D and self.current and self.current.signal:
+            self.driver_wanted.emit(self.current)
         elif key == Qt.Key.Key_F:
             self.fit()
         else:
@@ -323,6 +326,7 @@ class WaveCanvas(QAbstractScrollArea):
         menu.addAction("Show in the diagram and source", lambda: self.chosen.emit(row))
         if row.signal:
             wave = row.signal.wave
+            menu.addAction("Trace active driver (D)", lambda: self.driver_wanted.emit(row))
             if not wave.real and wave.width > 1:
                 menu.addSeparator()
                 for text, radix in RADIXES:

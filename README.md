@@ -148,6 +148,7 @@ the source show the values at its cursor.
   selected signal.
 - `0→1` means that the signal changes at the cursor: the value before and after it. At a clock edge, the
   values before it are what the registers read.
+- "Trace active driver" goes to the code that gave a signal its value. See below.
 - Pinch or Cmd+scroll to zoom, F to see everything. Drag a name to move it, Backspace removes it, a
   double-click shows the signal in the diagram and source.
 - Right-click a signal for hexadecimal, decimal or binary, or to draw it as a curve. Enums show their names.
@@ -158,6 +159,23 @@ the source show the values at its cursor.
 - Only VCD is read. Convert FST with `fst2vcd` from GTKWave; FSDB, WLF and other formats belong to their
   simulators. The whole file is kept in memory, about 6 times its size: record less of a long simulation.
 - Changes within one time step are not kept; the last value counts.
+
+### Active driver
+
+Right-click a wire, a pin, a port, a name in the source or a signal in the waves and choose "Trace active
+driver", or press D in the waves. The viewer takes the signal's last change up to the cursor, finds the
+assignment that made it, and goes to that line. The cursor moves to the time of the change, or to the clock
+edge that caused it, so that the values beside the code are the ones it used. Trace the next signal from there.
+
+- To find the assignment, the `always` block is run with the recorded values: `if`, `case`, loops and
+  temporary variables count. If only some bits changed, only their drivers are shown. Of a `?:` over several
+  lines, the line of the chosen operand is shown.
+- "Possible drivers" means that it cannot be decided, mostly because a signal was not recorded; the title
+  names it. Tasks and blocks with several `@` or `wait` are not run.
+- The code's result is compared with the recorded value. If they differ, the title says so: the source may
+  be newer than the simulation, or something outside the design forced the signal.
+- Clocked code is assumed to read the values from just before the edge.
+- Memories and other unpacked arrays are not traced this way.
 
 ## View as ASM + datapath
 
@@ -194,6 +212,7 @@ plane tab from RTL.
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
 - `waves.py` reads VCD files and finds the design in them, and `wave_view.py` is their panel
+- `active.py` finds the active driver by running code with recorded values
 - `liberty.py` reads cell libraries for the estimates
 
 Tests: `python -m pytest tests` (needs pytest).
