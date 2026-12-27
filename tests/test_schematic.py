@@ -2,7 +2,6 @@ import time
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QPointF
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import model
@@ -76,60 +75,6 @@ def test_register():
     assert [p.name.split(" ")[0] for p in box.pins if p.low] == ["ARST", "EN"]
 
 
-def test_symbols():
-    def symbol(kind, a, b=()):
-        n = read({"a": ("input", [2, 3, 4])}, {"g": bit_cell(
-            kind, {"A": a, "B": list(b)} if b else {"A": a}, {"Y": [9]})}, {"a": [2, 3, 4]})
-        s = n.boxes[0].symbol
-        return s and (s.shape, s.inverted, s.text)
-    assert symbol("$and", [2], [3]) == ("and", False, "")
-    assert symbol("$xnor", [2, 3], [3, 4]) == ("xor", True, "")
-    assert symbol("$eq", [2], [3]) == ("xor", True, "")
-    assert symbol("$eq", [2, 3], [3, 4]) == ("xor", True, "==")
-    assert symbol("$ne", [2, 3], [3, 4]) == ("xor", False, "!=")
-    assert symbol("$reduce_and", [2, 3, 4]) == ("and", False, "all")
-    assert symbol("$reduce_or", [2, 90, 4]) == ("or", False, "any")
-    assert symbol("$logic_not", [2]) == ("not", True, "")
-    assert symbol("$logic_not", [2, 3]) == ("or", True, "any")
-    assert symbol("$add", [2, 3], [3, 4])[0] == "adder"
-    assert symbol("$lt", [2, 3], [3, 4]) == ("op", False, "<")
-    assert symbol("$fa", [2], [3]) is None               # stays a box
-
-
-def test_gate_inputs_as_separate_lines():
-    cell = bit_cell("$reduce_and", {"A": [2, 3]}, {"Y": [9]})
-    n = read({"a": ("input", [2]), "b": ("input", [3])}, {"g": cell}, {"a": [2], "b": [3]})
-    assert n.boxes[0].symbol.text == ""
-
-
-def test_wires_without_a_name_say_what_computes_them():
-    s, a, b = [2, 3], [4, 5], [6, 7]
-    names = {"s": s, "a": a, "b": b, "en": [8], "sum": [20, 21]}
-
-    def hint(kind, more={}, **inputs):
-        cells = {"g": bit_cell(kind, inputs, {"Y": [90, 91]}), **more}
-        n = read({k: ("input", v) for k, v in names.items() if k != "sum"}, cells, names)
-        return n.contents().nets["g.Y"].hint
-    equal = {"e": bit_cell("$eq", {"A": s, "B": ["0", "1"]}, {"Y": [30]})}
-    assert hint("$eq", A=s, B=["0", "1"]) == "s == 2'h2"
-    assert hint("$mux", equal, A=a, B=b, S=[30]) == "(s == 2'h2) ? b : a"
-    assert hint("$pmux", equal, A=a, B=b + a, S=[30, 8]) == "case s"
-    assert hint("$logic_not", A=s) == "s == 0"
-    assert hint("$reduce_bool", A=[8, 30], more=equal) == "en | (s == 2'h2)"
-    assert hint("$reduce_and", A=a) == "&a"
-    assert hint("$add", A=[4], B=[5, "0"]) == "a[0] + a[1]"
-    assert hint("$not", A=[8, 7]) == "~{b[1], en}"
-    assert hint("$dff", D=a, CLK=[8]) == "register, line 7"
-    assert hint("$not", {"e": bit_cell("$mux", {"A": a, "B": b, "S": [8]}, {"Y": [30, 31]})},
-                A=[31]) == "~((en ? b : a)[1])"
-    deep = {f"d{i}": bit_cell("$not", {"A": [i]}, {"Y": [i + 1]}) for i in range(40, 45)}
-    assert hint("$and", deep, A=[45], B=[8]) == "~~… & en"
-    assert hint("$not", deep, A=[45]) == "invert, line 7"      # says more than ~~~…
-    # A signal has its own name.
-    n = read({"a": ("input", a)}, {"g": bit_cell("$not", {"A": a}, {"Y": [20, 21]})}, names)
-    assert n.contents().nets["g.Y"].hint == "sum"
-
-
 def chain(length):
     """in -> gates -> register r -> gates -> out"""
     cells = {f"g{i}": bit_cell("$not", {"A": [i]}, {"Y": [i + 1]}) for i in range(2, 2 + length)}
@@ -156,16 +101,6 @@ def test_around_ends_at_registers():
     assert cells == list(range(middle, 12))
     # The register's own signal: both what is stored and what uses it.
     assert around("r")[1] == list(range(2, 12))
-
-
-def test_inputs_that_are_not_drawn_say_what_drives_them():
-    n = read({"clk": ("input", [1]), "a": ("input", [2]), "b": ("input", [3])},
-             {"en": bit_cell("$and", {"A": [2], "B": [3]}, {"Y": [4]}),
-              "r": bit_cell("$dffe", {"CLK": [1], "EN": [4], "D": [2]}, {"Q": [5]}),
-              "g": bit_cell("$not", {"A": [5]}, {"Y": [6]})},
-             {"clk": [1], "a": [2], "b": [3], "q": [5], "y": [6]})
-    contents, _ = n.around(["g.Y"])
-    assert {"EN = a & b", "D = a", "CLK = clk"} <= set(pins(contents, "r"))
 
 
 def test_limits(monkeypatch):
@@ -272,16 +207,6 @@ def test_show_schematic(window):
     assert Path(window.source.file).name == "uart.sv"
 
     boxes = schematic(window, "soc_top.u_uart.u_tx")
-    items = {i.box.name: i for i in window.diagram.boxes}
-    assert items["mux"].node.shape and not items["sh"].node.shape
-    mux = items["mux"]
-    assert "".join(p.name[0] for p, _ in mux.node.left) in ("ABS", "ABBS")   # the select is last
-    for i, (pin, key) in enumerate(mux.node.left):
-        assert mux.pin_at(QPointF(2, mux.node.pin_y(i) - mux.node.y)) == (pin, key)
-    window.grab()
-    window.symbols.setChecked(False)
-    assert not any(i.node.shape for i in window.diagram.boxes)
-    window.symbols.setChecked(True)
     assert {"sh", "&&", "!", "mux", "≠ 0"} == set(boxes)
     window.click(boxes["&&"])
     assert "start && !busy" in window.source.editor.textCursor().block().text()
@@ -291,44 +216,6 @@ def test_show_schematic(window):
     assert window.here.path == "soc_top.u_uart" and window.schematic
     window.back()
     assert window.here.path == "soc_top" and window.schematic is None
-
-
-@needs_yosys
-@pytest.mark.parametrize("symbols", [True, False])
-def test_inputs_say_what_drives_them_from_out_of_view(window, symbols):
-    window.symbols.setChecked(symbols)
-    window.open([str(SOC)])
-    schematic(window, "soc_top.u_cpu.u_lsu")
-    d = window.diagram
-    assert d.hints and not any(h.isVisible() for h in d.hints)         # all of it is in view
-
-    def visible():
-        view = d.mapToScene(d.viewport().rect()).boundingRect()
-        for h in d.hints:
-            assert h.isVisible() == (view.contains(h.pin)
-                                     and not any(view.contains(s) for s in h.sources))
-            if h.isVisible():                       # not cut off at the left, and moved only then
-                left = h.sceneBoundingRect().left()
-                assert left >= view.left()
-                assert h.pos() == h.pin or left < view.left() + 4
-                moved.append(h.pos() != h.pin)
-        return {h.text for h in d.hints if h.isVisible()}
-    moved = []
-    d.zoom(4)
-    seen = set()
-    for x in range(0, d.horizontalScrollBar().maximum() + 1, 40):
-        d.horizontalScrollBar().setValue(x)
-        seen |= visible()
-    assert "clk" in seen and all(seen) and set(moved) == {True, False}
-    boxes = [i.sceneBoundingRect().adjusted(12, 12, -12, -12) for i in d.boxes]
-    for h in d.hints:                               # there is room for them between the boxes
-        place = h.boundingRect().translated(h.pin)
-        assert not any(place.intersects(b) for b in boxes)
-    window.grab()
-    d.fit()
-    assert not visible()
-    window.go(window.design.find("soc_top.u_cpu"))
-    assert not d.hints                              # not in block diagrams
 
 
 @needs_yosys

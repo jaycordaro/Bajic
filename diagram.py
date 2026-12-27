@@ -2,16 +2,14 @@
 import html
 
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen,
+from PyQt6.QtGui import (QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen,
                          QPolygonF)
 from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QMenu
 
-import gates
-from layout import ROW, Node, layout
+from layout import HEAD, ROW, Node, layout
 from tracing import DRIVERS, LOADS, port_symbol
 
 PAD = 9
-VALUE = 24                   # most characters of a value beside a wire
 
 
 def _font(size, bold=False):
@@ -34,10 +32,9 @@ class _Fonts:
 
 
 class BoxItem(QGraphicsItem):
-    def __init__(self, box, node, colors, fonts, clock_marks=False):
+    def __init__(self, box, node, colors, fonts):
         super().__init__()
         self.box, self.node, self.colors, self.fonts = box, node, colors, fonts
-        self.clock_marks = clock_marks and box.kind == "reg"
         self.selected = self.hover = False
         self.setPos(node.x, node.y)
         self.setZValue(2)
@@ -72,9 +69,9 @@ class BoxItem(QGraphicsItem):
 
     def pin_at(self, pos):
         """(Pin, net key) of the row at a point inside the box, or None."""
-        side = "left" if pos.x() < self.node.width / 2 else "right"
-        return next((pin for i, pin in enumerate(getattr(self.node, side))
-                     if self.node.pin_row(i, side) == pos.y() // ROW), None)
+        side = self.node.left if pos.x() < self.node.width / 2 else self.node.right
+        row = int(pos.y() // ROW) - HEAD
+        return side[row] if 0 <= row < len(side) else None
 
     def hoverEnterEvent(self, _):
         self.hover = True
@@ -88,10 +85,6 @@ class BoxItem(QGraphicsItem):
         c, b, w, h = self.colors, self.box, self.node.width, self.node.height
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         edge = c["hot"] if self.selected else c[b.kind + "_edge"]
-        if self.node.shape:
-            gates.paint(p, self.node, b, c, self.fonts, edge,
-                        2.4 if self.selected or self.hover else 1.4)
-            return
         pen = QPen(edge, 2.4 if self.selected or self.hover else 1.3)
         if b.kind in ("unresolved", "logic"):
             pen.setStyle(Qt.PenStyle.DashLine)
@@ -117,14 +110,11 @@ class BoxItem(QGraphicsItem):
         p.setFont(self.fonts.pin)
         for side, pins in (("left", self.node.left), ("right", self.node.right)):
             for i, (pin, _) in enumerate(pins):
-                y = self.node.pin_row(i, side) * ROW
-                clock = self.clock_marks and pin.name.split(" ")[0].lower() == "clk"
+                y = (HEAD + i) * ROW
                 align = Qt.AlignmentFlag.AlignVCenter | (
                     Qt.AlignmentFlag.AlignLeft if side == "left" else Qt.AlignmentFlag.AlignRight)
                 p.setPen(c["text"] if pin.nets else c["dim"])
-                p.drawText(QRectF(PAD + 3 * clock, y, w - 2 * PAD, ROW), align, _short(pin.name, 32))
-                if clock:
-                    gates.clock_mark(p, y + ROW / 2, edge)
+                p.drawText(QRectF(PAD, y, w - 2 * PAD, ROW), align, _short(pin.name, 32))
                 p.setPen(QPen(edge, 1))
                 if pin.low:                       # the usual circle for an active low pin
                     p.setBrush(c["canvas"])
@@ -164,12 +154,10 @@ class PortItem(QGraphicsItem):
 
 
 class WireItem(QGraphicsItem):
-    def __init__(self, net, wire, ends, colors, fonts, label, room=0):
+    def __init__(self, net, wire, ends, colors, fonts, label):
         super().__init__()
         self.net, self.wire, self.colors, self.fonts = net, wire, colors, fonts
         self.ends, self.label = ends, label
-        self.value = ""                           # of the signal at the cursor of the waves
-        self.hints = []                           # HintItems on it
         self.lit = self.hover = False
         self.path = QPainterPath()
         for x1, y1, x2, y2 in wire.lines:
@@ -177,7 +165,7 @@ class WireItem(QGraphicsItem):
             self.path.lineTo(x2, y2)
         self.rect = self.path.boundingRect().adjusted(-8, -16, 8, 8)
         for x, _ in wire.labels:
-            self.rect.setRight(max(self.rect.right(), x + 12 + fonts.width["net"](label) + room))
+            self.rect.setRight(max(self.rect.right(), x + 12 + fonts.width["net"](label)))
         stroker = QPainterPathStroker()
         stroker.setWidth(7)
         self.hit = stroker.createStroke(self.path)
@@ -188,7 +176,7 @@ class WireItem(QGraphicsItem):
         e = html.escape
         drivers = [n for n, d in self.ends if d != "in"]
         sinks = [n for n, d in self.ends if d == "in"]
-        return (f"<b>{e(self.net.name or self.net.hint)}</b> {e(self.net.width)}"
+        return (f"<b>{e(self.net.name)}</b> {e(self.net.width)}"
                 f"\nfrom {e(', '.join(drivers) or 'nothing in this view')}"
                 f"\nto {e(', '.join(sinks) or 'nothing in this view')}")
 
@@ -213,8 +201,6 @@ class WireItem(QGraphicsItem):
     def _restack(self):
         self.setZValue(1 if self.lit or self.hover else 0)
         self.update()
-        for h in self.hints:
-            h.update()
 
     def paint(self, p, option, widget=None):
         hot = self.lit or self.hover
@@ -234,46 +220,6 @@ class WireItem(QGraphicsItem):
         p.setFont(self.fonts.net)
         for x, y in self.wire.labels:
             p.drawText(QPointF(x + 8, y - 3), self.label)
-        if self.value:
-            p.setPen(self.colors["value"])
-            for x, y in self.wire.labels:
-                p.drawText(QPointF(x + 8 + self.fonts.width["net"](self.label + " "), y - 3),
-                           self.value)
-
-
-class HintItem(QGraphicsItem):
-    """What a wire is, written on it before an input pin. Shown while its driver is out of view."""
-    ROOM = 14                                     # for the arrow head or circle, and a margin
-
-    def __init__(self, wire, pin, sources):
-        """`pin` and `sources`: (x, y) of the input and of the outputs that drive it."""
-        super().__init__()
-        self.wire, self.pin, self.sources = wire, QPointF(*pin), [QPointF(*s) for s in sources]
-        self.text = wire.net.hint
-        self.width = wire.fonts.width["net"](self.text)
-        self.setPos(self.pin)
-        self.setZValue(3)                         # above a box, if it has to move onto one
-        self.setToolTip(wire.toolTip())
-        self.hide()
-        wire.hints.append(self)
-
-    def boundingRect(self):
-        return QRectF(-self.ROOM - self.width - 3, -8, self.width + 6, 16)
-
-    def look(self, view):
-        """`view`: the visible part of the drawing."""
-        self.setVisible(view.contains(self.pin) and not any(map(view.contains, self.sources)))
-        cut = view.left() + 3 - (self.pin.x() + self.boundingRect().left())
-        self.setPos(self.pin + QPointF(max(0, cut) if self.isVisible() else 0, 0))
-
-    def paint(self, p, option, widget=None):
-        wire, r = self.wire, self.boundingRect()
-        back = QColor(wire.colors["canvas"])
-        back.setAlpha(225)                        # what is below stays faintly visible
-        p.fillRect(r, back)
-        p.setPen(wire.colors["hot" if wire.lit or wire.hover else "text"])
-        p.setFont(wire.fonts.net)
-        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.text)
 
 
 class Diagram(QGraphicsView):
@@ -297,11 +243,8 @@ class Diagram(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        self.boxes, self.wires, self.nets, self.hints = [], [], {}, []
+        self.boxes, self.wires, self.nets = [], [], {}
         self.can_show_asm = lambda: False         # set by the window
-        self.value_size = lambda net: 0           # characters to keep free for its value
-        self.waves_menu = lambda menu, name, symbols, box: None     # adds "Add to the waves"
-        self.symbols = True                       # draw cells as gates, where possible
         self._press = None
         self._fitted = True
 
@@ -330,9 +273,6 @@ class Diagram(QGraphicsView):
                         fonts.width["title"](title) + (24 if b.kind == "hier" else 0),
                         fonts.width["module"](b.module)) + 2 * PAD
             node = Node(b.id, width, left, right)
-            if self.symbols and b.symbol:
-                node.shape = gates.Shape(b, left, right, fonts.width["net"])
-                node.left, node.width = node.shape.left, node.shape.width
             nodes.append(node)
             items.append((b, node))
             for p, k in left + right:
@@ -355,47 +295,21 @@ class Diagram(QGraphicsView):
             n = nets[key]
             return _short(n.name, 28) + (f" {n.width}" if n.width.startswith("[") else "")
 
-        room = {k: fonts.width["net"]("0" * (n + 1)) for k, net in nets.items()
-                if (n := min(self.value_size(net), VALUE))}
-
-        def has_hint(pin, key):
-            """Not if the pin itself says the name of the signal."""
-            name = nets[key].name.split("[")[0]
-            return bool(nets[key].hint) and not (name and name in pin.name.partition(" = ")[2])
-
-        wires = layout(nodes, lambda k: fonts.width["net"](label(k)) + 10 + room.get(k, 0),
-                       lambda pin, k: has_hint(pin, k)
-                       and fonts.width["net"](nets[k].hint) + HintItem.ROOM + 6)
-
-        gate_pins = {(n.x, n.pin_y(i)) for n in nodes if n.shape for i in range(len(n.left))}
-        for wire in wires.values():               # gates have lines there instead of arrow heads
-            wire.ends = [e for e in wire.ends if e not in gate_pins]
+        wires = layout(nodes, lambda k: fonts.width["net"](label(k)) + 10)
 
         scene = QGraphicsScene(self)
-        self.boxes, self.wires, self.hints = [], [], []
+        self.boxes, self.wires = [], []
         for key, wire in wires.items():
-            item = WireItem(nets[key], wire, ends[key], self.colors, fonts, label(key),
-                            room.get(key, 0))
+            item = WireItem(nets[key], wire, ends[key], self.colors, fonts, label(key))
             scene.addItem(item)
             self.wires.append(item)
         for thing, node in items:
             if node.box:
-                item = BoxItem(thing, node, self.colors, fonts, self.symbols)
+                item = BoxItem(thing, node, self.colors, fonts)
                 self.boxes.append(item)
             else:
                 item = PortItem(thing, node, self.colors, fonts)
             scene.addItem(item)
-        sources = {}
-        for node in nodes:
-            for i, (_, k) in enumerate(node.right):
-                sources.setdefault(k, []).append((node.x + node.width, node.pin_y(i, "right")))
-        by_key = {w.net.key: w for w in self.wires}
-        for node in nodes:
-            for i, (pin, k) in enumerate(node.left):
-                if node.box and k in by_key and has_hint(pin, k):
-                    item = HintItem(by_key[k], (node.x, node.pin_y(i)), sources.get(k, []))
-                    scene.addItem(item)
-                    self.hints.append(item)
         if not items:
             scene.addText(contents.note).setDefaultTextColor(self.colors["dim"])
         old = self.scene()
@@ -404,14 +318,6 @@ class Diagram(QGraphicsView):
         r = scene.itemsBoundingRect()
         scene.setSceneRect(r.adjusted(-40, -40, 40, 40))
         self.fit()
-
-    def show_values(self, value_of):
-        """Write the value of each net, `value_of(net)`, beside its name."""
-        for w in self.wires:
-            value = value_of(w.net)
-            if value != w.value:
-                w.value = _short(value, VALUE)
-                w.update()
 
     # ---- selection
     def select(self, box_id):
@@ -452,16 +358,6 @@ class Diagram(QGraphicsView):
         return next((i for i in self.items(pos) if isinstance(i, kind)), None)
 
     # ---- mouse and zoom
-    def _look(self):
-        """Show the hints that are needed for the part in view."""
-        view = self.mapToScene(self.viewport().rect()).boundingRect()
-        for h in self.hints:
-            h.look(view)
-
-    def scrollContentsBy(self, dx, dy):
-        super().scrollContentsBy(dx, dy)
-        self._look()
-
     def fit(self):
         self._fitted = True
         r = self.scene().sceneRect()
@@ -470,20 +366,16 @@ class Diagram(QGraphicsView):
             self.resetTransform()
             self.scale(1.25, 1.25)
             self.centerOn(r.center())
-        self._look()
 
     def zoom(self, factor):
         if 0.03 < self.transform().m11() * factor < 6:
             self._fitted = False
             self.scale(factor, factor)
-            self._look()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if self._fitted:
             self.fit()
-        else:
-            self._look()
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:     # Cmd on a Mac
@@ -556,7 +448,6 @@ class Diagram(QGraphicsView):
             for text, direction in (("Trace drivers of ", DRIVERS), ("Trace loads of ", LOADS)):
                 menu.addAction(text + shown, lambda d=direction:
                                self.trace_wanted.emit(name, symbols, d))
-            self.waves_menu(menu, shown, symbols, None)
         return menu
 
     def _logic_menu(self, menu, keys):
@@ -581,8 +472,6 @@ class Diagram(QGraphicsView):
             menu.addAction("Show RTL", lambda: self.source_wanted.emit(box))
             menu.addAction("Show schematic", lambda: self.schematic_wanted.emit(box))
             menu.addAction("Show estimates", lambda: self.estimate_wanted.emit(box))
-            if box.kind != "logic" and box.count == 1:
-                self.waves_menu(menu, f"the ports of {box.name}", None, box)
         if box.where:
             cell = box.kind in ("reg", "gate")
             menu.addAction("Show its code" if cell else "Show where it is instantiated",
