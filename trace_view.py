@@ -1,6 +1,6 @@
 """The list of traces: every signal that was traced, with what drives or reads it below."""
 import html
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
@@ -20,6 +20,7 @@ class Trace:
     value: str = ""
     time: str = ""
     note: str = ""           # what to be careful about
+    details: list = field(default_factory=list)  # (value, time) of each hit, if they have one
 
 
 def place(hit):
@@ -47,8 +48,8 @@ class TraceView(QTreeWidget):
         super().clear()
         self.blockSignals(False)
 
-    def add(self, trace):
-        """Add a Trace at the end, and go to the place found if there is just one."""
+    def add(self, trace, go=True):
+        """Add a Trace at the end, and go to the place found if there is just one and `go`."""
         top = QTreeWidgetItem([trace.title + (f"; {trace.note}" if trace.note else ""), "",
                                trace.value, trace.time, "", ""])
         bold = QFont(self.font())
@@ -59,8 +60,8 @@ class TraceView(QTreeWidget):
             top.setForeground(_TEXT, self.colors["hot"])
         if trace.signal:
             self._place(top, trace.signal)
-        for hit in trace.hits:
-            item = QTreeWidgetItem([hit.text, hit.kind])
+        for i, hit in enumerate(trace.hits):
+            item = QTreeWidgetItem([hit.text, hit.kind, *(trace.details[i] if trace.details else ())])
             item.setFont(_TEXT, self.code_font)
             item.setToolTip(_TEXT, html.escape(f"{hit.signal}\n{hit.text}"))
             self._place(item, hit)
@@ -77,7 +78,7 @@ class TraceView(QTreeWidget):
         # Make room for the list now: the source pane scrolls to a line by its current height.
         QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
         self.scrollToItem(top, QTreeWidget.ScrollHint.PositionAtTop)
-        if len(trace.hits) == 1:
+        if go and len(trace.hits) == 1:
             self.setCurrentItem(top.child(0))
 
     def _place(self, item, hit):

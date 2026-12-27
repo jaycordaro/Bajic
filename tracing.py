@@ -54,6 +54,7 @@ class Result:
     hits: list = field(default_factory=list)
     truncated: bool = False
     code: list = field(default_factory=list)     # Code of the hits that are code
+    glue: list = field(default_factory=list)     # (_Body, expression) of the port connections hit
 
 
 @dataclass
@@ -77,6 +78,7 @@ class _Piece:
     bits: tuple = WHOLE
     exact: bool = True       # the bits correspond one to one
     loc: object = None
+    expr: object = None      # the expression, if it is one
 
     def inward(self, bits):
         """Port bits for these signal bits, or None if they do not meet."""
@@ -125,6 +127,33 @@ def _key(symbol):
 def _size(type_):
     """Number of bits, or infinity if that is not fixed."""
     return type_.bitstreamWidth or math.inf
+
+
+def _select_name(symbol, bits=None):
+    """The path of a signal, or of some of its bits, numbered as it declares them."""
+    path, type_ = symbol.hierarchicalPath, symbol.type.canonicalType
+    if bits is None:
+        return path
+    lo, hi = bits
+    while True:                                  # into the element or field that holds them all
+        if type_.hasFixedRange and (type_.isArray or type_.isIntegral):
+            inner = type_.arrayElementType if type_.isArray else None
+            size = _size(inner) if inner is not None else 1
+            left, right = type_.fixedRange.left, type_.fixedRange.right
+            step = 1 if left >= right else -1
+            if lo == 0 and hi == _size(type_) - 1:
+                return path
+            first, last = lo // size, hi // size
+            if first != last:
+                if (hi + 1) % size or lo % size:
+                    return f"{path}[…]"          # parts of several elements
+                return f"{path}[{right + step * last}:{right + step * first}]"
+            path += f"[{right + step * first}]"
+            if size == 1:
+                return path
+            lo, hi, type_ = lo - first * size, hi - first * size, inner.canonicalType
+            continue
+        return path if lo == 0 and hi == _size(type_) - 1 else f"{path}[{hi}:{lo}]"
 
 
 def _owner(symbol):
@@ -316,7 +345,7 @@ class _Body:
         found = self._select(e)
         if found:
             return [_Piece(0, width - 1, *found, e.sourceRange.start)]
-        return [_Piece(0, width - 1, loc=e.sourceRange.start)]
+        return [_Piece(0, width - 1, loc=e.sourceRange.start, expr=e)]
 
     def _connect(self, connection, expr):
         """File the connection under the signals in it."""
@@ -491,6 +520,8 @@ class Tracer:
                         queue.append((piece.symbol, outer))
                     elif drivers:
                         hit(above, "port connection", f"{c.path}.{c.name}", piece.loc, c.path)
+                        if piece.expr is not None:
+                            result.glue.append((self._body(above), piece.expr))
         return result
 
 

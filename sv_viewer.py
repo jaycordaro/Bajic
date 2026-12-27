@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInp
 import active
 import asm_link
 import estimate
+import flow
 import liberty
 import model
 import search
@@ -30,6 +31,7 @@ import tracing
 import waves
 import yosys_link
 from diagram import Diagram
+from flow_view import FlowView
 from estimate_view import EstimateView
 from nav_view import NavView
 from message_view import MessageView, Status
@@ -101,8 +103,13 @@ class Window(QMainWindow):
         self.waves.close_wanted.connect(self.close_waves)
         self.waves.canvas.chosen.connect(self.show_row)
         self.waves.canvas.driver_wanted.connect(self._row_driver)
+        self.waves.canvas.flow_wanted.connect(self._row_flow)
         self.waves.moved.connect(self._show_values)
-        self.messages = MessageView(self.source.editor.font(), self.colors, self.waves)
+        self.flow_view = FlowView(self.colors)
+        self.flow_view.chosen.connect(self.show_step)
+        self.flow_view.waves_wanted.connect(lambda step: self._add_waves([step.symbol]))
+        self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
+                                    self.flow_view)
         self.traces = self.messages.traces
         self.traces.chosen.connect(self.show_hit)
         self.estimate_view = EstimateView()
@@ -380,20 +387,22 @@ class Window(QMainWindow):
         return tracing.Hit(module, "declaration", symbol.hierarchicalPath, where,
                            self.tracer._line(where))
 
-    def _show_trace(self, trace, stay=False):
+    def _show_trace(self, trace, stay=False, open_tab=True):
         """Add a trace to the list and the log; a single place found is shown at once.
 
         `stay`: do not go to the Trace tab from the waves, if there is nothing to choose there."""
         when = f"{trace.value} at {trace.time}" if trace.time else trace.value
         text = "; ".join(filter(None, [trace.title, when, trace.note]))
         found = [f"{place(h)}  {h.kind}  {h.text}  ({h.module.path})" for h in trace.hits[:20]]
+        for i, (value, time) in enumerate(trace.details[:20]):
+            found[i] = f"{time}  {value}  {found[i]}"
         if len(trace.hits) > 20:
             found.append(f"and {len(trace.hits) - 20} more, in the Trace tab")
         self.messages.log(text, found)
         self.info.set_only(html.escape(text))
-        if not (stay and self.waves.isVisible() and len(trace.hits) == 1 and not trace.note):
+        if open_tab and not (stay and self.waves.isVisible() and len(trace.hits) == 1 and not trace.note):
             self.messages.open(self.traces)
-        self.traces.add(trace)
+        self.traces.add(trace, go=open_tab)
 
     def show_hit(self, hit):
         """Show one place found by a trace: its line, and the diagram it belongs to."""
@@ -747,6 +756,7 @@ class Window(QMainWindow):
     def _link(self):
         """Connect the design and the dump, after a change of either."""
         self._noted = {}
+        self.flow_view.clear()                   # it refers to the old ones
         self.link = waves.Link(self.dump, self.design, self._scopes) \
             if self.dump and self.design else None
         for row in self.waves.rows:
@@ -806,6 +816,11 @@ class Window(QMainWindow):
             if box is None and len(symbols) == 1 and self.link.signal(tracing._real(symbols[0])):
                 menu.addAction(f"Trace active driver of {name}",
                                lambda: self.trace_active(name.replace("&&", "&"), symbols[0]))
+                menu.addAction(f"Trace {name} back through time",
+                               lambda: self.trace_back(name.replace("&&", "&"), symbols[0]))
+                if self.link.signal(tracing._real(symbols[0])).wave.unknown_near(0) is not None:
+                    menu.addAction(f"Trace the origin of X in {name}",
+                                   lambda: self.trace_back(name.replace("&&", "&"), symbols[0], True))
             menu.addAction(f"Add {name} to the waves",
                            lambda: self._add_waves(self._ports(box.target) if box else symbols))
 
@@ -861,12 +876,67 @@ class Window(QMainWindow):
         else:
             trace.value = f"{signal.shown(answer.new)} since the start"
         if not answer.sure and answer.missing:
-            trace.note = "not recorded: " + ", ".join(answer.missing[:3]) \
-                + "…" * (len(answer.missing) > 3)
+            resized = [p for p in answer.missing if p in self.finder.resized]
+            trace.note = "recorded with another width, as if parameters differ: " if resized \
+                else "not recorded: "
+            trace.note += ", ".join((resized or answer.missing)[:3]) \
+                + "…" * (len(resized or answer.missing) > 3)
         elif answer.differs:
             trace.note = "this code gives another value, so the source may not be what was simulated"
         self._show_trace(trace, stay=answer.sure)
         self.waves.canvas.set_cursor(answer.time, reveal=True)
+
+    def _row_flow(self, row, unknown):
+        symbol = self._row_symbol(row)
+        if symbol is None:
+            self.info.setText("One element of an array cannot be traced through time")
+        else:
+            self.trace_back(row.path, symbol, unknown)
+
+    def trace_back(self, name, symbol, unknown=False):
+        """Show how a signal got its value at the cursor, back through registers and logic.
+
+        `unknown`: follow only what is X, to where it comes from."""
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found = flow.Flow(self.finder, symbol, self.waves.cursor, unknown)
+            more = found.root is not None and found.grow()
+        finally:
+            QApplication.restoreOverrideCursor()
+        shown = html.escape(name)
+        if found.root is None:
+            self.info.setText(f"{shown} is never X in this recording" if unknown else
+                              f"{shown} has no value yet at the cursor")
+            return
+        root, origins = found.root, found.origins()
+        steps = [(s, h) for s in (origins if unknown and origins else found.steps.values())
+                 for h in s.hits[:1]]
+        title = f"{'Origin of X in' if unknown else 'Flow of'} {name} " \
+                f"({len(origins) if unknown else len(found.steps)}{'+' * more})"
+        first = origins[0] if origins else None
+        trace = Trace(title, self._declared([symbol]), [h for _, h in steps],
+                      f"{root.old}→{root.new}" if root.old else root.new,
+                      self.dump.time_text(root.since),
+                      f"{first.name} {first.end}" if first else
+                      "no origin found: see the ends of the flow" if unknown else "",
+                      [(f"{s.old}→{s.new}" if s.old else s.new, self.dump.time_text(s.time))
+                       for s, _ in steps])
+        self._show_trace(trace, open_tab=False)
+        self.messages.open(self.flow_view)
+        self.flow_view.show_flow(found, self.dump.time_text, more)
+        if first:
+            self.show_step(first)
+
+    def show_step(self, step):
+        """Show one value of a flow: its code, and the values at the time it ran."""
+        self.waves.canvas.set_cursor(step.time, reveal=True)
+        if step.hits:
+            self.show_hit(step.hits[0])
+        elif declared := self._declared([step.symbol]):
+            self.show_hit(declared)
+        text = f"<b>{html.escape(step.name)}</b>: {html.escape(step.old + '→' if step.old else '')}" \
+               f"{html.escape(step.new)} at {self.dump.time_text(step.since)}"
+        self.info.setText("; ".join(filter(None, [text, html.escape(step.end), html.escape(step.note)])))
 
     def _net_signal(self, net):
         """The waves.Signal of a net that stands for exactly one whole signal, or None."""

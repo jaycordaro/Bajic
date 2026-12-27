@@ -10,13 +10,13 @@ clocked code, those after the change for the rest. What it writes last is the ac
 No Qt in here.
 """
 from bisect import bisect_left
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pyslang
 from pyslang import ast
 
 from model import K, X
-from tracing import DRIVERS, WHOLE, Hit, _Body, _key, _overlap, _real, _size
+from tracing import _SELECTS, DRIVERS, WHOLE, Hit, _Body, _key, _overlap, _real, _size
 
 S = ast.StatementKind
 B = ast.BinaryOperator
@@ -34,6 +34,26 @@ _NOT_RUN = {"gate", "function or task", "initial", "final"}
 
 
 @dataclass
+class Read:
+    """Bits of a signal that code read, and the bits of the result that depend on them."""
+    symbol: object
+    key: tuple               # of the symbol
+    bits: tuple
+    to: tuple
+    exact: bool              # the bits correspond one to one
+    control: bool = False    # they chose what was written: a condition or an index
+
+
+@dataclass
+class Feed:
+    """An input of the code that gave a signal its value."""
+    symbol: object
+    bits: tuple              # the ones that were read
+    time: int                # when they were read; -1 if before the start
+    control: bool
+
+
+@dataclass
 class Answer:
     time: int = None         # when the signal got its value
     old: str = ""            # bits before; "" if it has had one value since the start
@@ -42,6 +62,13 @@ class Answer:
     sure: bool = False       # whether the hits are the drivers, and not just possible ones
     missing: list = field(default_factory=list)  # signals that were needed but not recorded
     differs: bool = False    # the source gives another value than was recorded
+    since: int = 0           # when the recorded signal got the value
+    feeds: list = field(default_factory=list)    # Feed, if asked for
+    clocked: bool = False
+    written: bool = False    # whether code was found that wrote it
+    unknown: bool = False    # the code itself gives X
+    conflict: bool = False   # two drivers give different values
+    code: list = field(default_factory=list)     # tracing.Code of all drivers
 
 
 @dataclass
@@ -54,6 +81,8 @@ class _Write:
     loc: object
     sure: bool
     won: set = field(default_factory=set)        # the bits for which no later write counts
+    reads: list = field(default_factory=list)    # Read, `to` bits of the symbol
+    run: object = None
 
 
 class _CannotRun(Exception):
@@ -122,6 +151,13 @@ class _Run(_Body):
         self.missing = {}                        # path -> True, of the ones that mattered
         self.given = set()
         self.writes, self.sure, self.steps = [], True, 0
+        self.track = False                       # whether to note what each write depends on
+        self.path = []                           # Reads of the conditions around a statement
+        self.origin = {}                         # key -> Reads, for what was written in this run
+        self.skipped = []                        # (writes before it, key, bits, Reads of the
+        #                                          condition) of each write that did not happen
+        self._inside = {}                        # place of a statement -> what it can write
+        self.time, self.edge, self.fired = 0, None, set()
 
     def _prepare(self, node):
         """Give slang the values of all signals in a piece of code."""
@@ -277,6 +313,148 @@ class _Run(_Body):
                 result = None
         return result
 
+    # ---- what a value depends on
+    def _reads(self, e):
+        """The Reads behind the value an expression has now."""
+        if not self.track:
+            return []
+        missing, found = dict(self.missing), []
+        self._collect(e, (0, _size(e.type) - 1), True, found)
+        self.missing = missing
+        return _distinct(found)
+
+    def _collect(self, e, to, exact, found):
+        k = e.kind
+        if k in _SELECTS and (part := self._select(e)):
+            symbol, bits, same = part
+            if symbol.kind in _SIGNALS:
+                self._read(symbol, bits, to, exact and same and bits[1] - bits[0] == to[1] - to[0],
+                           found)
+            index = []
+            while e.kind not in _VALUES:
+                for i in ([e.selector] if e.kind == X.ElementSelect else
+                          [e.left, e.right] if e.kind == X.RangeSelect else []):
+                    self._collect(i, to, False, index)
+                e = e.value
+            found += [replace(r, control=True) for r in index]
+        elif k == X.Concatenation and exact and e.type.isIntegral:
+            at = to[0]
+            for o in reversed(e.operands):
+                size = _size(o.type)
+                self._collect(o, (at, at + size - 1), True, found)
+                at += size
+        elif k == X.Conversion and exact and e.type.isIntegral and e.operand.type.isIntegral:
+            size, width = _size(e.operand.type), to[1] - to[0] + 1
+            inner = []
+            self._collect(e.operand, (to[0], to[0] + size - 1), True, inner)
+            for r in inner:
+                if both := _overlap(r.to, to):
+                    found.append(_narrow(r, both))
+            if size < width and e.operand.type.isSigned:         # copies of the sign
+                sign = to[0] + size - 1
+                found += [Read(r.symbol, r.key, r.bits, (sign + 1, to[1]), False, r.control)
+                          for r in (_narrow(r, (sign, sign)) for r in inner
+                                    if _overlap(r.to, (sign, sign)))]
+        elif k == X.ConditionalOp:
+            truth = [_truth(self._eval(c.expr)) if c.pattern is None else None
+                     for c in e.conditions]
+            chosen = [e.left] if set(truth) == {"1"} else [e.right] if "0" in truth else \
+                [e.left, e.right]
+            for c in e.conditions:
+                own = []
+                self._collect(c.expr, to, False, own)
+                # Without a choice, the condition decides whether the bits are known.
+                found += [replace(r, control=len(chosen) == 1) for r in own]
+            for o in chosen:
+                self._collect(o, to, exact, found)
+        elif k == X.UnaryOp and e.op == U.BitwiseNot:
+            self._collect(e.operand, to, exact, found)
+        elif k == X.BinaryOp and e.op in (B.BinaryAnd, B.BinaryOr, B.LogicalAnd, B.LogicalOr):
+            sides = [e.left, e.right]
+            for s in sides:                      # one side can be enough
+                v = self._eval(s)
+                if v is not None and (_truth(v) == "0" if e.op in (B.BinaryAnd, B.LogicalAnd) else
+                                      _truth(v) == "1" if e.op == B.LogicalOr else not v.strip("1")):
+                    sides = [s]
+                    break
+            for s in sides:
+                self._collect(s, to, exact and e.op in (B.BinaryAnd, B.BinaryOr), found)
+        elif k == X.BinaryOp and e.op in (B.BinaryXor, B.BinaryXnor):
+            self._collect(e.left, to, exact, found)
+            self._collect(e.right, to, exact, found)
+        else:
+            top = [e]
+
+            def visit(n):
+                if top:
+                    top.clear()
+                elif isinstance(n, ast.Expression):
+                    self._collect(n, to, False, found)
+                    return ast.VisitAction.Skip
+                return ast.VisitAction.Advance
+            e.visit(visit)
+
+    def _read(self, symbol, bits, to, exact, found):
+        key = _key(symbol)
+        if key not in self.origin:
+            if not self._local(symbol):
+                found.append(Read(symbol, key, bits, to, exact))
+            return
+        for r in self.origin[key]:               # what was written before in this run
+            both = _overlap(bits, r.to)
+            if both:
+                r = _narrow(r, both)
+                at = to[0] + both[0] - bits[0]
+                found.append(replace(r, to=(at, at + both[1] - both[0]) if exact else to,
+                                     exact=r.exact and exact))
+
+    def _wrote(self, w, reads, low):
+        """Note the Reads behind a write. `low`: the bit of the value that became its lowest one."""
+        size = w.bits[1] - w.bits[0]
+        for r in reads:
+            if low is None or not w.exact:
+                w.reads.append(replace(r, to=w.bits, exact=False))
+            elif both := _overlap(r.to, (low, low + size)):
+                r = _narrow(r, both)
+                w.reads.append(replace(r, to=tuple(b - low + w.bits[0] for b in both)))
+        w.reads += [replace(r, to=w.bits, exact=False, control=True)
+                    for around in self.path for r in around]
+
+    def _skip(self, reads, *statements):
+        """Note what would have been written if a condition had been different."""
+        if not self.track or not reads:
+            return
+        for s in statements:
+            if s is None:
+                continue
+            place = s.sourceRange.start.offset, s.sourceRange.end.offset
+            if place not in self._inside:
+                found = self._inside[place] = []
+
+                def visit(n, found=found):
+                    if isinstance(n, ast.Expression) and n.kind == X.Assignment:
+                        found.append(n.left)
+                    return ast.VisitAction.Advance
+                s.visit(visit)
+            missing = dict(self.missing)
+            for e in self._inside[place]:
+                for o in e.operands if e.kind == X.Concatenation else [e]:
+                    if part := self._select(o):
+                        self.skipped.append((len(self.writes), _key(part[0]), part[1], reads))
+            self.missing = missing
+
+    def _keep(self, w):
+        """Remember what a variable depends on after a blocking write."""
+        old = self.origin.get(w.key)
+        if old is None:
+            whole = 0, _size(w.symbol.type) - 1
+            old = [] if self._local(w.symbol) else [Read(w.symbol, w.key, whole, whole, True)]
+        if self.sure and w.exact:                # these bits are replaced
+            old = [_narrow(r, both) for r in old
+                   for rest in ((0, w.bits[0] - 1), (w.bits[1] + 1, float("inf")))
+                   if (both := _overlap(r.to, rest))]
+        self.origin[w.key] = _distinct(old + w.reads)
+
     # ---- writes
     def assign(self, e):
         """Run an assignment."""
@@ -293,12 +471,19 @@ class _Run(_Body):
             elif not self._hard(e):
                 value = _bits(e.eval(self.context))
         loc = None if e.kind == X.UnaryOp else self._chosen(e.right)
-        found = []
-        self._targets(target, value, loc, found)
+        found, reads = [], []
+        if self.track:
+            reads = self._reads(target if e.kind == X.UnaryOp else e.right)
+            if e.kind != X.UnaryOp and e.isCompound:
+                reads = [replace(r, to=(0, _size(target.type) - 1), exact=False)
+                         for r in reads + self._reads(target)]
+        self._targets(target, value, loc, found, reads, 0)
         self.writes += found
         if not blocking:
             return
         for w in found:                          # what follows reads the new value
+            if self.track:
+                self._keep(w)
             size, now = _size(w.symbol.type), self.values.get(w.key)
             if not (self.sure and w.exact and w.value is not None):
                 now = None
@@ -310,22 +495,28 @@ class _Run(_Body):
                 now = None
             self._set(w.symbol, now)
 
-    def _targets(self, e, value, loc, found):
+    def _targets(self, e, value, loc, found, reads, low):
         """Split what is written over the signals on the left side."""
         if e.kind == X.Concatenation:
-            at = 0
+            at, left = 0, _size(e.type)
             for o in e.operands:
                 size = _size(o.type)
-                self._targets(o, value and value[at:at + size], loc, found)
+                left -= size
+                self._targets(o, value and value[at:at + size], loc, found, reads,
+                              None if low is None else low + left)
                 at += size
         elif e.kind == X.Conversion:
-            self._targets(e.operand, None, loc, found)
+            self._targets(e.operand, None, loc, found, reads, None)
         elif part := self._select(e):
             symbol, bits, exact = part
             if value is not None and len(value) != bits[1] - bits[0] + 1:
                 value = None
-            found.append(_Write(symbol, _key(symbol), bits, exact, value, loc or e.sourceRange.start,
-                                self.sure))
+            w = _Write(symbol, _key(symbol), bits, exact, value, loc or e.sourceRange.start,
+                       self.sure)
+            found.append(w)
+            if self.track:
+                self._wrote(w, reads, low)
+                w.reads += [replace(r, to=bits, exact=False) for r in self._reads(e) if r.control]
 
     def _chosen(self, e):
         """Where the operand is that ?: picks, or None if there is no ?: or no saying."""
@@ -372,17 +563,28 @@ class _Run(_Body):
                 raise _CannotRun                 # a task can write anything
         elif k == S.Conditional:
             truth = self._conditions(s.conditions)
-            if truth is None:
-                self._maybe(s.ifTrue, s.ifFalse)
-            elif truth:
-                self.run(s.ifTrue)
-            elif s.ifFalse is not None:
-                self.run(s.ifFalse)
+            self.path.append([r for c in s.conditions for r in self._reads(c.expr)])
+            try:
+                if truth is None:
+                    self._maybe(s.ifTrue, s.ifFalse)
+                else:
+                    self._skip(self.path[-1], s.ifFalse if truth else s.ifTrue)
+                    if truth:
+                        self.run(s.ifTrue)
+                    elif s.ifFalse is not None:
+                        self.run(s.ifFalse)
+            finally:
+                self.path.pop()
         elif k == S.Case:
-            self._case(s)
+            self.path.append(self._reads(s.expr))
+            try:
+                self._case(s)
+            finally:
+                self.path.pop()
         elif k == S.VariableDeclaration:
             v = s.symbol
             bits = "x" * _size(v.type) if v.type.isIntegral else None
+            self.origin[_key(v)] = self._reads(v.initializer) if v.initializer is not None else []
             self._set(v, self._eval(v.initializer) if v.initializer is not None else bits)
         elif k in (S.ForLoop, S.WhileLoop, S.DoWhileLoop, S.RepeatLoop, S.ForeachLoop):
             self._loop(s)
@@ -420,12 +622,20 @@ class _Run(_Body):
                 else:
                     fits = _fits(value, self._eval(e), s.condition)
                 if fits and sure:
+                    if e.kind != X.ValueRange:   # case (1'b1) has its conditions here
+                        self.path[-1] = self.path[-1] + self._reads(e)
+                    self._skip(self.path[-1], s.defaultCase, *(i.stmt for i in s.items
+                                                               if i is not item))
                     self.run(item.stmt)
                     return
                 if fits is None or fits:
                     sure = False
                     self._maybe(item.stmt)
                     break
+        if sure:
+            self._skip(self.path[-1] + [r for i in s.items for e in i.expressions
+                                        if e.kind != X.ValueRange for r in self._reads(e)],
+                       *(i.stmt for i in s.items))
         if s.defaultCase is not None:
             if sure:
                 self.run(s.defaultCase)
@@ -498,25 +708,72 @@ class _Run(_Body):
         return True
 
 
+def _distinct(reads):
+    return list({(r.key, r.bits, r.to, r.exact, r.control): r for r in reads}.values())
+
+
+def _narrow(read, to):
+    """The part of a Read that bits `to` of the result depend on; they are some of read.to."""
+    if not read.exact:
+        return replace(read, to=to)
+    low = read.bits[0] + to[0] - read.to[0]
+    return replace(read, bits=(low, low + to[1] - to[0]), to=to)
+
+
 # ------------------------------------------------------------------ the driver of a signal
 
 class Finder:
     def __init__(self, tracer, link):
         self.tracer, self.link = tracer, link
+        self._track = False
+        self.resized = set()                     # paths of signals recorded with another width
 
-    def find(self, symbol, time):
-        """The Answer for a signal and a time, or None if it has no recorded value then."""
+    def since(self, symbol, time, bits=None, unknown=False):
+        """(waves.Signal, position of the value that holds at a time), or None.
+
+        `bits`: the ones that count. `unknown`: count from when the X or Z bits became so."""
         signal = self.link.signal(_real(symbol))
         i = signal.wave.index(time) if signal else -1
         if i < 0:
             return None
         wave = signal.wave
-        while i and wave.values[i] == wave.values[i - 1]:         # recorded again
+        if wave.real or (bits is None and not unknown):
+            while i and wave.values[i] == wave.values[i - 1]:     # recorded again
+                i -= 1
+            return signal, i
+        if bits and wave.width != _size(symbol.type):
+            return None
+        ends = bits or (0, wave.width - 1)
+        places = [wave.width - 1 - b for b in range(ends[0], min(ends[1], wave.width - 1) + 1)]
+        new = wave.bits(i)
+        if unknown:
+            places = [p for p in places if new[p] in "xz"]
+        while i:
+            old = wave.bits(i - 1)
+            if any(old[p] not in "xz" if unknown else old[p] != new[p] for p in places):
+                break
             i -= 1
+        return signal, i
+
+    def find(self, symbol, time, bits=None, unknown=False, feeds=False):
+        """The Answer for a signal and a time, or None if it has no recorded value then.
+
+        `bits` and `unknown` as for `since`. `feeds`: whether to say what the code read."""
+        place = self.since(symbol, time, bits, unknown)
+        if place is None:
+            return None
+        signal, i = place
+        wave = signal.wave
         new, old = wave.bits(i), wave.bits(i - 1) if i else ""
-        answer = Answer(wave.times[i], old, new)
+        answer = Answer(wave.times[i], old, new, since=wave.times[i])
         when = wave.times[i] if i else time      # without a change: whatever keeps the value now
         runs = [WHOLE] if wave.real else _runs(old, new)
+        if not wave.real and (bits or unknown):
+            if unknown:                          # as if they had just become unknown
+                runs = _runs("".join("0" if b in "xz" else b for b in new), new)
+            runs = [both for r in runs if (both := _overlap(r, bits or r))]
+        given = {}                               # bit -> {value: code that gives it}
+        self._track = feeds
         done, edges, sure = {}, [], True
         all_bits = 0, wave.width - 1
         whole = {}                               # (signal, code) -> its bits that are this signal
@@ -528,7 +785,13 @@ class Finder:
             for h in result.hits:
                 if not h.code:
                     self._add(answer, h)
+            for body, e in result.glue if feeds else ():
+                glue = _Run(body, lambda s: self._value(s, when))
+                glue.track, glue.time = True, when
+                glue._prepare(e)
+                self._feed(answer, glue, glue._reads(e), None)
             for c in result.code:
+                answer.code.append(c)
                 if c.kind in _ONCE and i:
                     continue
                 at, found, known = self._of_code(c, when, done, answer)
@@ -539,6 +802,22 @@ class Finder:
                                           self.tracer._line(where)))
                     if at is not None:
                         edges.append(at)
+                    if feeds and w.run is not None:
+                        answer.written = True
+                        won = [b for b in w.won if c.bits[0] <= b <= c.bits[1]]
+                        ends = min(won), max(won)
+                        self._feed(answer, w.run, w.reads, ends)
+                        after = next(j for j, x in enumerate(w.run.writes) if x is w)
+                        self._feed(answer, w.run, [      # what could have replaced it, but did not
+                            replace(r, to=ends, exact=False, control=True)
+                            for before, key, bits, reads in w.run.skipped
+                            if before > after and key == w.key and _overlap(bits, ends)
+                            for r in reads], ends)
+                        if known and w.value:
+                            for b in won:
+                                got = w.value[len(w.value) - 1 - (b - w.bits[0])]
+                                given.setdefault(b - c.bits[0] + run[0], {}).setdefault(
+                                    got, id(c.node))
                     if known and i and w.value and not wave.real:
                         # All it wrote, changed or not, if the signals correspond bit by bit.
                         for bits, asked in ((whole.get((c.key, id(c.node))), all_bits),
@@ -553,8 +832,34 @@ class Finder:
         if answer.sure:
             answer.missing.clear()
         if edges:
-            answer.time = max(edges)
+            answer.time, answer.clocked = max(edges), True
+        answer.unknown = any("x" in v for v in given.values())
+        answer.conflict = any("0" in v and "1" in v and v["0"] != v["1"] for v in given.values())
         return answer
+
+    @staticmethod
+    def _feed(answer, run, reads, bits):
+        """Add what a run read for some bits of what it wrote; None for all of them."""
+        for r in reads:
+            both = _overlap(r.to, bits) if bits else r.to
+            if both is None:
+                continue
+            r = _narrow(r, both)
+            time = run.time if run.edge is None else \
+                run.edge if r.key in run.fired else run.edge - 1
+            for f in answer.feeds:
+                if f.time == time and _key(f.symbol) == r.key \
+                        and f.bits[0] <= r.bits[1] + 1 and r.bits[0] <= f.bits[1] + 1:
+                    f.bits = min(f.bits[0], r.bits[0]), max(f.bits[1], r.bits[1])
+                    f.control = f.control and r.control
+                    break
+            else:
+                answer.feeds.append(Feed(r.symbol, r.bits, time, r.control))
+
+    def why_missing(self, path):
+        """Why the value of a signal in Answer.missing cannot be used."""
+        return f"{path} is recorded with another width, as if parameters differ" \
+            if path in self.resized else f"{path} is not recorded"
 
     @staticmethod
     def _add(answer, hit):
@@ -596,7 +901,7 @@ class Finder:
         for w in reversed(run.writes):           # the last write counts
             if w.key != c.key or (c.kind == "assign" and w.value and not w.value.strip("z")):
                 continue                         # another signal, or not driving a bus
-            w.won = set(range(w.bits[0], int(w.bits[1]) + 1)) - later
+            w.won, w.run = set(range(w.bits[0], int(w.bits[1]) + 1)) - later, run
             asked = any(c.bits[0] <= b <= c.bits[1] for b in w.won)
             if asked:
                 found.append(w)
@@ -620,14 +925,16 @@ class Finder:
         node = c.node
         if node.kind != K.ProceduralBlock:
             run = _Run(c.body, lambda s: self._value(s, time))
+            run.track, run.time = self._track, time
             if node.kind == K.ContinuousAssign:
                 run._prepare(node.assignment)
                 run.assign(node.assignment)
             else:                                # wire x = a;
                 run._prepare(node.initializer)
-                run.writes.append(_Write(node, c.key, (0, _size(node.type) - 1), True,
-                                         run._eval(node.initializer),
-                                         run._chosen(node.initializer) or node.location, True))
+                w = _Write(node, c.key, (0, _size(node.type) - 1), True, run._eval(node.initializer),
+                           run._chosen(node.initializer) or node.location, True)
+                run._wrote(w, run._reads(node.initializer), 0)
+                run.writes.append(w)
             return None, run
         body, edge, fired = node.body, None, set()
         if body.kind == S.Timed:
@@ -649,6 +956,7 @@ class Finder:
                 return self._value(symbol, time if edge is None else edge)
             return self._value(symbol, edge, before=True)
         run = _Run(c.body, value)
+        run.track, run.time, run.edge, run.fired = self._track, time, edge, fired
         run._prepare(body)
         try:
             run.run(body)
@@ -681,7 +989,10 @@ class Finder:
 
     def _value(self, symbol, time, before=False):
         signal = self.link.signal(symbol) if symbol.kind in (K.Net, K.Variable) else None
-        if signal is None or signal.wave.real or signal.wave.width != _size(symbol.type):
+        if signal is None or signal.wave.real:
+            return None
+        if signal.wave.width != _size(symbol.type):
+            self.resized.add(symbol.hierarchicalPath)
             return None
         wave = signal.wave
         i = bisect_left(wave.times, time) - 1 if before else wave.index(time)

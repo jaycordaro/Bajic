@@ -69,13 +69,13 @@ returns. Earlier traces stay in the list; click the signal itself for its declar
 
 ## Trace list and console
 
-The panel at the bottom has three tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
+The panel at the bottom has four tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
 
 - "Trace" keeps the last 200 traces, each with the places it found. With an active driver it also shows
   the value and the time. Cmd+R looks up where the lines are now; those that are gone turn grey.
 - "Console" logs, with the time, what was opened and shown, every trace with its results, what Yosys did,
   and all messages and errors. Select text to copy it.
-- "Waves" shows what a simulation recorded. See below.
+- "Waves" shows what a simulation recorded, and "Flow" how a value came about. See below.
 
 ## From the source to the diagram
 
@@ -197,6 +197,36 @@ The result is also added to the Trace tab, which opens if there is more than one
 - Clocked code is assumed to read the values from just before the edge.
 - Memories and other unpacked arrays are not traced this way.
 
+### Trace back through time
+
+"Trace … back through time", or T in the waves, shows how a signal got its value at the cursor: the code that
+wrote it, what that code read, the code that wrote that, and so on, through registers, logic and ports. The Flow
+tab draws one box for each value, with time running from left to right.
+
+- Green is a register, yellow is logic, grey is where the trace ends: an input of the design, a constant, code
+  that cannot be run. A box shows the value before and after the change, when it changed, and what was read.
+- Click a box to see its code, with the values in the source at the time the code ran.
+- Conditions and indexes start with "if". They are followed only where no data was read, as in
+  `if (count == 9) done <= 1`. Conditions that could have changed the value but were not met count too, as when
+  a signal goes back to its default. Right-click a box and choose "Follow all its inputs" for the rest.
+- "Further back" continues where the trace stopped: after about 30 values, or after three steps of a counter.
+- Registers are assumed to read the values from just before the clock edge.
+- The Trace tab and the console keep the list of steps.
+
+### Where an X comes from
+
+"Trace the origin of X", or X in the waves, follows only the bits that are X or Z, back to where they start, and
+goes to that line. If the signal is not X at the cursor, the nearest time when it is counts. Red boxes are
+origins. The cause can be:
+
+- a register that was never written, or that only depends on its own old value because it has no reset
+- drivers that give different values, no driver that is on, or no driver at all
+- a port that is not connected, or an X from outside the design
+- code that assigns X itself, or an X that the code does not explain, such as a `force`
+
+An `if` with an X as its condition takes the else branch, as in simulation, so an X can end there unnoticed.
+Memories are not recorded in most VCD files; the trace then names the element that was read.
+
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -233,6 +263,7 @@ plane tab from RTL.
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
 - `waves.py` reads VCD files and finds the design in them, and `wave_view.py` is their tab
 - `active.py` finds the active driver by running code with recorded values
+- `flow.py` repeats that back through time, and `flow_view.py` draws it
 - `liberty.py` reads cell libraries for the estimates
 
 Tests: `python -m pytest tests` (needs pytest).

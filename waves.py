@@ -51,6 +51,21 @@ class Wave:
         around = self.times[max(0, i - 1):i + 1]
         return min(around, key=lambda t: abs(t - time)) if around else None
 
+    def unknown_near(self, time):
+        """A time with an X or Z: the given one, else the last before it, else the next. Or None."""
+        if self.real:
+            return None
+
+        def bad(i):
+            return any(c in b"xXzZ" for c in self.values[i])
+        i = self.index(time)
+        if i >= 0 and bad(i):
+            return time
+        found = next((j for j in range(i - 1, -1, -1) if bad(j)), None)
+        if found is not None:                    # the last moment before it was known again
+            return self.times[found + 1] - 1
+        return next((self.times[j] for j in range(i + 1, len(self.times)) if bad(j)), None)
+
     def after(self, time):
         i = bisect_right(self.times, time)
         return self.times[i] if i < len(self.times) else None

@@ -50,7 +50,7 @@ class BoxItem(QGraphicsItem):
         what = {"hier": "Click to open its submodules", "rtl": "Click to show its RTL",
                 "logic": "The always and assign code between the submodules. Click to show it",
                 "unresolved": "No source found for this module. Click to show where it is used",
-                "reg": "Click to show its code", "gate": "Click to show its code"}
+                **dict.fromkeys(("reg", "gate", "end", "origin"), "Click to show its code")}
         if b.kind in ("reg", "gate") and not b.where:
             what[b.kind] = "Made by Yosys when it simplified the logic; no line in the source"
         lines = [f"<b>{e(b.name)}</b> : {e(b.module)}"]
@@ -59,7 +59,7 @@ class BoxItem(QGraphicsItem):
         if b.params:
             lines.append(e(b.params))
         lines += [f".{e(p.name)}({e(_short(p.text, 60))})" for p in b.pins
-                  if b.kind not in ("logic", "reg", "gate") and not p.nets]
+                  if b.kind not in ("logic", "reg", "gate", "end", "origin") and not p.nets]
         return "<br>".join(lines + [f"<i>{what[b.kind]}</i>"])
 
     def boundingRect(self):
