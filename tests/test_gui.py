@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QPoint, Qt, QTimer
 from PyQt6.QtGui import QTextCursor
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
@@ -229,3 +229,34 @@ def test_word_at_ignores_blank_space_and_comments(window):
     assert editor.word_at(pos).text == "rxd"
     assert editor.word_at(pos + QPoint(200, 0)) is None
     assert editor.word_at(word_pos(window, 1, "UART")) is None
+
+
+def choose(window, pos, text):
+    """Open the menu of the source pane as a right-click does, and click an entry."""
+    seen = []
+
+    def pick():
+        menu = QApplication.activePopupWidget()
+        action = next(a for a in menu.actions() if a.text() == text)
+        seen.append([a.text() for a in menu.actions()])
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center())
+    QTimer.singleShot(50, pick)
+    window.source.editor.customContextMenuRequested.emit(pos)
+    QApplication.processEvents()
+    return seen[0]
+
+
+def test_open_source_menu_works(window):
+    def lines():
+        rows = window.traces.list
+        return [rows.topLevelItem(i).text(3) for i in range(rows.topLevelItemCount())]
+
+    click(window, "u_cpu")
+    click(window, "u_fetch")
+    entries = choose(window, word_pos(window, 28, "pc"), "Trace drivers of pc")
+    assert entries[:2] == ["Go to declaration of pc", "Trace drivers of pc"] and "" in entries
+    assert lines() == ["cpu.sv:26", "cpu.sv:28"]
+    choose(window, word_pos(window, 28, "pc"), "Trace loads of pc")
+    assert "Loads" in window.traces.title.text() or "loads" in window.traces.title.text()
+    choose(window, word_pos(window, 28, "pc"), "Go to declaration of pc")
+    assert "declaration of" in window.source.title.text()

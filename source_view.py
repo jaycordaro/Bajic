@@ -242,14 +242,13 @@ class SourceView(QWidget):
         menu = self.editor.createStandardContextMenu(pos)
         word = self.editor.word_at(pos)
         if word and self.file:
-            own = QMenu()
-            self.fill_menu(own, word)
-            first = menu.actions()[0]
-            for a in own.actions():
-                a.setParent(menu)
-                menu.insertAction(first, a)
-            if own.actions():
-                menu.insertSeparator(first)
+            standard = menu.actions()
+            self.fill_menu(menu, word)
+            own = menu.actions()[len(standard):]
+            for a in own:                        # move them to the top
+                menu.insertAction(standard[0], a)
+            if own:
+                menu.insertSeparator(standard[0])
         return menu
 
     def mark_word(self, word):
