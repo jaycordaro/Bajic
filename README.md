@@ -26,6 +26,7 @@ have somewhere to go.
 - Click a signal or instance name in the source to highlight it in the diagram. See below.
 - With Yosys installed, right-click a box and choose "Show schematic" for the registers, muxes and
   operators inside, or a signal and "Show the logic around" it. See below.
+- With Yosys, "Show estimates" on a box tells how large and how deep the module is. See below.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
   "View as ASM + datapath" to open its state machine as a chart. See below.
 - Drag to pan; pinch or Cmd+scroll to zoom; Cmd+0 fits the diagram.
@@ -94,6 +95,43 @@ memories are green, operators yellow. Click one to see its code.
 - If other code stops the design from compiling, the module is compiled alone. The status bar says so.
 - A module with an interface port that names no modport is drawn as part of the module around it.
 
+## Estimates
+
+"Show estimates" compiles a module with Yosys, together with everything below it, into NAND, NOR and NOT
+gates. The panel below the source lists the register bits, the gates, and the depth: the most gates in a
+row between two registers or ports. Click either end of that path to see its line and highlight it in
+the diagram.
+
+- "Gates" counts each gate as one and leaves out registers. "NAND2 equivalents" is the usual gate count of
+  a chip: it includes registers and latches and weighs each cell by its area in the open Nangate 45 nm
+  library, for example 0.67 for an inverter and 5.67 for a plain register. A register's enable counts as
+  a mux; the second number is without these, as with clock gating (the gating cells are not counted).
+  Large memories are not included.
+- Use the numbers to compare modules, or a module before and after an edit. Depth leaves out wires, cell
+  sizes and fanout, so it is not a clock speed, and synthesis tools build faster adders and multipliers.
+- Each module is compiled by itself. The numbers of the parts do not add up to the whole, where Yosys
+  also removes what the design around them does not use.
+- A memory of up to 64 words of up to 128 bits counts as registers. A larger one is listed as memory bits,
+  and paths end at it.
+- Modules without source are not counted, and paths end at them.
+
+### Area with a cell library
+
+"Cell library" in the panel, or `--lib cells.lib` when starting, takes the cells of a chip process from its
+Liberty (`.lib`) files. The module is then built from those cells, and the panel shows their area, how many
+of each there are, and the depth in cells.
+
+- One file is enough: any corner, one threshold voltage. If the cells are divided over several files,
+  choose them together or repeat `--lib`.
+- "Cell area" is in µm², assuming that the library gives it so, as nearly all do. "Placed area" is what a
+  block takes if cells fill 70% of it. "NAND2 equivalents" divides by the library's smallest NAND2.
+- XOR, AOI, mux and enable-register cells are used where the library has them. Scan registers, registers
+  with a synchronous reset and cells marked `dont_use` are not.
+- The module is built with and without full-adder cells, and the smaller result is shown.
+- The smallest cell of each function is used, and timing in the file is ignored. A real chip is larger: it
+  needs stronger cells, buffers and a clock tree. Large memories are not included.
+- A register or latch type that the library lacks gets a typical size, and the panel says so.
+
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -127,5 +165,7 @@ plane tab from RTL.
 - `sv_viewer.py` is the window
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
+- `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
+- `liberty.py` reads cell libraries for the estimates
 
 Tests: `python -m pytest tests` (needs pytest).

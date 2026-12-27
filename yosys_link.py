@@ -3,7 +3,8 @@
     compiler = Compiler()
     compiler.done.connect(...)           # model.Module, netlist from Yosys's JSON, note
     compiler.failed.connect(...)         # model.Module, reason
-    compiler.start(module)
+    compiler.start(module)               # as a schematic; or compiler.start(module, GATES)
+    compiler.output("adders.json")       # when done: another netlist that the script wrote
 
 The whole design is elaborated, so that the module gets the parameters and interfaces of its place in
 it. If other code stops that, the module is compiled alone where this gives the same result.
@@ -20,7 +21,7 @@ from PyQt6.QtCore import QObject, QProcess, QTemporaryDir, pyqtSignal
 
 from model import K, Module, _children
 
-NOT_FOUND = """Schematics need Yosys 0.67 or later. Either install it in the Python that runs this program:
+NOT_FOUND = """This needs Yosys 0.67 or later. Either install it in the Python that runs this program:
 
     "{python}" -m pip install yowasp-yosys
 
@@ -34,13 +35,61 @@ opt_reduce
 opt_dff
 opt_clean
 """
-_SCRIPT = """read_slang -f options.f
+SCHEMATIC = """read_slang -f options.f
 cd {name}
 proc
 """ + 3 * _TIDY + """memory_collect
 opt_clean
 write_json -selected netlist.json
 """
+
+# The module with everything below it, as simple gates and one-bit registers. State machines keep their
+# encoding, so that registers can be found in the source. Large memories stay whole: as registers
+# they would take minutes and say nothing, because a chip has RAM for them. "cd" is for its message
+# if there is no such module.
+_SIMPLE = """read_slang -f options.f
+cd {name}
+cd ..
+synth -run begin:fine -nofsm -flatten -top {name}
+opt -fast -full
+select -set small t:$mem_v2 r:SIZE<=64 %i r:WIDTH<=128 %i
+memory_map @small
+opt -undriven -fine
+techmap
+opt -fast
+"""
+GATES = _SIMPLE + """abc -g cmos2
+opt -fast
+opt_clean
+cd {name}
+write_json -selected netlist.json
+"""
+
+# The same with the cells of a library: liberty.Library.files(). Mapping can lose the names of
+# registers, so these are written before it. registers.ys maps those that the library has.
+_MAP = """script registers.ys
+opt -fast
+abc -genlib cells.genlib
+opt_clean
+cd {name}
+"""
+CELLS = _SIMPLE + """cd {name}
+select t:$_*FF*_ t:$_*LATCH*_ t:$_SR_*_ w:*
+write_json -selected registers.json
+select -clear
+cd ..
+design -save simple
+""" + _MAP + "write_json -selected netlist.json\n"
+# Full adders make multipliers smaller, but not every adder, so the module is mapped with and
+# without them. They must be found after constants are removed, or many add a constant 0.
+ADDERS = CELLS + """design -load simple
+read_verilog -lib -nooverwrite cells.v
+extract_fa -fa
+opt_clean
+techmap -map adder.v t:$fa
+techmap
+opt -fast
+""" + _MAP + "write_json -selected adders.json\n"
 
 
 def programs():
@@ -167,15 +216,19 @@ class Compiler(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._process = self._folder = None
+        self.script = SCHEMATIC
         self._stubs = (None, "")                 # for which design, text
 
     @property
     def running(self):
         return self._process is not None
 
-    def start(self, module):
-        """Compile a module; stops a compilation that is still running."""
+    def start(self, module, script=SCHEMATIC, files=None):
+        """Compile a module; stops a compilation that is still running.
+
+        `files`: what the script reads, {file name: text}."""
         self.cancel()
+        self.script, self._files = script, files or {}
         self._programs = programs()
         if not self._programs:
             self.failed.emit(module, NOT_FOUND)
@@ -191,6 +244,12 @@ class Compiler(QObject):
             process.waitForFinished(2000)
             process.deleteLater()
 
+    def output(self, name):
+        """A netlist that the last script wrote. OSError or ValueError if it cannot be read."""
+        text = (Path(self._folder.path()) / name).read_text(encoding="utf-8")
+        data, = json.loads(text)["modules"].values()
+        return data
+
     def _run(self, module, alone):
         design = module.design
         if self._stubs[0] is not design:
@@ -201,9 +260,11 @@ class Compiler(QObject):
         if self._stubs[1]:
             (folder / "stubs.sv").write_text(self._stubs[1], encoding="utf-8")
             text += "stubs.sv\n"
+        for file, content in self._files.items():
+            (folder / file).write_text(content, encoding="utf-8")
         name = module.module if alone or "." not in module.path else f"{module.module}${module.path}"
         (folder / "options.f").write_text(text, encoding="utf-8")
-        (folder / "script.ys").write_text(_SCRIPT.format(name=name), encoding="utf-8")
+        (folder / "script.ys").write_text(self.script.format(name=name), encoding="utf-8")
 
         process = self._process = QProcess(self)
         process.setWorkingDirectory(str(folder))
@@ -222,8 +283,7 @@ class Compiler(QObject):
         process.deleteLater()
         if ok:
             try:
-                text = (Path(self._folder.path()) / "netlist.json").read_text(encoding="utf-8")
-                data, = json.loads(text)["modules"].values()
+                data = self.output("netlist.json")
             except (OSError, ValueError) as e:
                 self.failed.emit(module, f"Cannot read what Yosys wrote: {e}")
                 return
@@ -240,9 +300,9 @@ class Compiler(QObject):
                 self.failed.emit(module, output.removeprefix("ERROR: "))
                 return
         if "No such module" in output:           # Yosys made it part of its parent
-            self.failed.emit(module, f"Yosys can only draw {module.module} as part of the module "
+            self.failed.emit(module, f"Yosys can only compile {module.module} as part of the module "
                              "around it, usually because an interface port names no modport. "
-                             "Its logic is in the schematic of that module.")
+                             "Its logic is included when you choose that module.")
             return
         if alone or "." not in module.path or not can_stand_alone(module):
             self.failed.emit(module, self._why or _reason(module.design, output))

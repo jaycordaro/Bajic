@@ -229,6 +229,7 @@ class Diagram(QGraphicsView):
     asm_wanted = pyqtSignal(object)           # Box, from the context menu
     trace_wanted = pyqtSignal(str, object, str)     # name, slang symbols, DRIVERS or LOADS
     schematic_wanted = pyqtSignal(object)     # Box, from the context menu
+    estimate_wanted = pyqtSignal(object)      # Box, from the context menu
     logic_wanted = pyqtSignal(object)         # Net, from the context menu
     message = pyqtSignal(str)
 
@@ -470,6 +471,7 @@ class Diagram(QGraphicsView):
         if box.target:
             menu.addAction("Show RTL", lambda: self.source_wanted.emit(box))
             menu.addAction("Show schematic", lambda: self.schematic_wanted.emit(box))
+            menu.addAction("Show estimates", lambda: self.estimate_wanted.emit(box))
         if box.where:
             cell = box.kind in ("reg", "gate")
             menu.addAction("Show its code" if cell else "Show where it is instantiated",

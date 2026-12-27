@@ -2,6 +2,7 @@
 """Browse a SystemVerilog codebase as block diagrams.
 
     python sv_viewer.py [folder, .sv/.v files or .f file lists] [-D NAME[=VALUE]] [-I DIR]
+                        [--lib FILE.lib]
 """
 import argparse
 import html
@@ -17,12 +18,15 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QLab
                              QVBoxLayout, QWidget)
 
 import asm_link
+import estimate
+import liberty
 import model
 import search
 import theme
 import tracing
 import yosys_link
 from diagram import Diagram
+from estimate_view import EstimateView
 from nav_view import NavView
 from netlist import Netlist
 from source_index import SourceIndex
@@ -50,6 +54,9 @@ class Window(QMainWindow):
         self.schematic = None            # Schematic of that module, if that is what is shown
         self.history = []                # (here, schematic)
         self.netlists = {}               # module path -> (Netlist, note)
+        self.estimates = {}              # module path -> Estimate
+        self.library = None              # liberty.Library for estimates; None is simple gates
+        self._estimating = None          # the module for which Yosys is making one
         self._then = None                # what to show when Yosys is ready
         self.report = ""
         self.colors = theme.colors(self.palette())
@@ -71,17 +78,24 @@ class Window(QMainWindow):
         self.nav.entry_chosen.connect(self.open_entry)
         self.nav.source_wanted.connect(self._show_module)
         self.nav.schematic_wanted.connect(self.show_schematic)
+        self.nav.estimate_wanted.connect(self.show_estimate)
         split.addWidget(self.nav)
         split.addWidget(left)
         self.source.word_clicked.connect(self.click_word)
         self.source.fill_menu = self._word_menu
         self.traces = TraceView(self.source.editor.font())
         self.traces.chosen.connect(self.show_hit)
+        self.estimate_view = EstimateView()
+        self.estimate_view.chosen.connect(self.show_end)
+        self.estimate_view.library_wanted.connect(self.choose_library)
+        self.estimate_view.library_dropped.connect(lambda: self.use_library([]))
         right = QSplitter(Qt.Orientation.Vertical)
         right.addWidget(self.source)
-        right.addWidget(self.traces)
+        right.addWidget(self.traces)         # one of these two at a time
+        right.addWidget(self.estimate_view)
         right.setStretchFactor(0, 3)
         right.setStretchFactor(1, 2)
+        right.setStretchFactor(2, 2)
         split.addWidget(right)
         for i, stretch in enumerate((0, 3, 2)):
             split.setStretchFactor(i, stretch)
@@ -94,6 +108,7 @@ class Window(QMainWindow):
         self.diagram.asm_wanted.connect(self.show_asm)
         self.diagram.trace_wanted.connect(self.trace)
         self.diagram.schematic_wanted.connect(lambda box: self.show_schematic(box.target))
+        self.diagram.estimate_wanted.connect(lambda box: self.show_estimate(box.target))
         self.diagram.logic_wanted.connect(self._net_logic)
         self.compiler = yosys_link.Compiler(self)
         self.compiler.done.connect(self._compiled)
@@ -222,9 +237,10 @@ class Window(QMainWindow):
         self.design, self.tracer = design, tracing.Tracer(design)
         self.index = SourceIndex(design)
         self._stop_yosys()
-        self.netlists = {}
+        self.netlists, self.estimates = {}, {}
         self.nav.show_design(design)
-        self.traces.clear()              # its rows refer to the old design
+        self.traces.clear()              # their rows refer to the old design
+        self.estimate_view.clear()
         count, self.report = design.problems()
         self.problems.setText(f"{count} problem{'s' * (count != 1)} in the source")
         self.problems.setVisible(count > 0)
@@ -300,6 +316,7 @@ class Window(QMainWindow):
             result = self.tracer.trace(symbols, direction)
         finally:
             QApplication.restoreOverrideCursor()
+        self.estimate_view.hide()
         self.traces.show_result(name, direction, result)
 
     def show_hit(self, hit):
@@ -441,28 +458,53 @@ class Window(QMainWindow):
         if module.path in self.netlists:
             self._open_schematic(module, *self._then)
             return
+        self._start_yosys(module, yosys_link.SCHEMATIC)
+
+    def _start_yosys(self, module, script, files=None):
+        self._estimating = module if script != yosys_link.SCHEMATIC else None
         self.info.setText(f"Compiling {html.escape(module.module)} with Yosys. "
                           "The first time after installing it can take longer")
         self.stop.show()
-        self.compiler.start(module)
+        self.compiler.start(module, script, files)
 
     def _stop_yosys(self):
         self.compiler.cancel()
+        self._estimating = None
         self.stop.hide()
         self.info.setText("")
 
     def _compiled(self, module, data, note):
         self.stop.hide()
         self.info.setText("")
+
+        def locate(file):
+            return yosys_link.source_file(self.design, file)
+        if self._estimating:
+            self._estimating = None
+            try:
+                found = self._estimate(module, data, locate)
+            except (OSError, ValueError) as e:
+                self._no_estimate(module, f"Cannot read what Yosys wrote: {e}")
+                return
+            found.note = note
+            self.estimates[module.path] = found
+            self._open_estimate(found)
+            return
         self.netlists[module.path] = Netlist(
-            data, module, lambda name: self.index.signals(module, name),
-            lambda file: yosys_link.source_file(self.design, file)), note
+            data, module, lambda name: self.index.signals(module, name), locate), note
         self._open_schematic(module, *self._then)
 
     def _not_compiled(self, module, why):
         self.stop.hide()
         self.info.setText("")
-        QMessageBox.information(self, f"No schematic of {module.module}", why)
+        if self._estimating:
+            self._estimating = None
+            self._no_estimate(module, why)
+        else:
+            QMessageBox.information(self, f"No schematic of {module.module}", why)
+
+    def _no_estimate(self, module, why):
+        QMessageBox.information(self, f"No estimates for {module.module}", why)
 
     def _open_schematic(self, module, around, paths, remember):
         netlist, note = self.netlists[module.path]
@@ -496,6 +538,70 @@ class Window(QMainWindow):
                                       [net.key]))
         else:
             self.show_schematic(self.here, net.name, [s.hierarchicalPath for s in net.symbols])
+
+    # ---- estimates
+    def show_estimate(self, module):
+        """List how large and how deep a module is, with everything below it."""
+        if module.path in self.estimates:
+            self._open_estimate(self.estimates[module.path])
+        else:
+            self._make_estimate(module)
+
+    def _make_estimate(self, module):
+        if self.library is None:
+            self._start_yosys(module, yosys_link.GATES)
+        else:
+            self._start_yosys(module, yosys_link.ADDERS if self.library.adder else yosys_link.CELLS,
+                              self.library.files())
+
+    def _estimate(self, module, data, locate):
+        """The Estimate from what Yosys wrote; with a library, the smallest of its results."""
+        if self.library is None:
+            return estimate.read(data, module, self.index, locate)
+        registers = self.compiler.output("registers.json")
+        results = [data] + [self.compiler.output("adders.json")] * bool(self.library.adder)
+        return min((estimate.read(d, module, self.index, locate, self.library, registers)
+                    for d in results), key=lambda e: e.square)
+
+    def choose_library(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "Choose the cell library", "",
+                                                "Liberty files (*.lib);;All files (*)")
+        if paths:
+            self.use_library(paths)
+
+    def use_library(self, paths):
+        """Estimate with the cells of these .lib files, or with simple gates if there are none."""
+        library, error = None, ""
+        if paths:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                library = liberty.load(paths)
+            except ValueError as e:
+                error = str(e)
+            finally:
+                QApplication.restoreOverrideCursor()
+        if error:
+            QMessageBox.warning(self, "Cannot use the cell library", error)
+            return
+        again = self._estimating
+        if again is None and not self.estimate_view.isHidden():
+            again = self.estimate_view.module
+        self.library, self.estimates = library, {}
+        if again:
+            self._make_estimate(again)
+
+    def _open_estimate(self, found):
+        self.traces.hide()
+        self.estimate_view.show_estimate(found)
+
+    def show_end(self, end):
+        """Show where the deepest path starts or ends: its line, and the diagram it belongs to."""
+        if end.module is not None:
+            self._reveal(end.module, [s.hierarchicalPath for s in end.symbols], end.box)
+        if end.where:
+            title = end.module.module if end.module is not None else end.name
+            self.source.show_file(*end.where, html.escape(title), end.module)
+        self.info.setText(f"<b>{html.escape(end.name)}</b>: {html.escape(end.kind)}")
 
     def closeEvent(self, event):
         self.compiler.cancel()
@@ -599,10 +705,14 @@ def main():
     p.add_argument("paths", nargs="*", help="folders, .sv/.v files or .f file lists")
     p.add_argument("-D", dest="defines", action="append", default=[], metavar="NAME[=VALUE]")
     p.add_argument("-I", dest="incdirs", action="append", default=[], metavar="DIR")
+    p.add_argument("--lib", dest="library", action="append", default=[], metavar="FILE",
+                   help="a cell library (.lib) for the area in the estimates")
     args = p.parse_args()
     app = QApplication(sys.argv[:1])
     window = Window(args.defines, args.incdirs)
     window.show()
+    if args.library:
+        window.use_library(args.library)
     if args.paths:
         window.open(args.paths)
     code = app.exec()
