@@ -103,6 +103,9 @@ memories are green, operators yellow. Click one to see its code.
 - Without "Gate symbols" in the toolbar, every cell is a box that names its pins.
 - A pin says what its wire cannot: `A = 8'h80` is a constant, `B = sh[0]` one bit of the wire. A circle
   marks an active low pin or a falling clock edge.
+- When the driver of an input is out of view, the wire says what it is before the pin: the name of the signal
+  or, if it has none, what computes it, such as `state == 2'h2`. "…" stands for more logic. Hover over a wire
+  to see the same.
 - "Show the logic around" a signal shows what computes it and what uses it, up to the next registers,
   memories, instances and ports. It is in the menus of wires, pins, ports, registers and names in the
   source. Pins that lead out of the view name the signal there.

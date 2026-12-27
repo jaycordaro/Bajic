@@ -62,10 +62,11 @@ class Wire:
     labels: list = field(default_factory=list)    # (x, y) where the net leaves a box
 
 
-def layout(nodes, label_width):
+def layout(nodes, label_width, hint_width=lambda pin, net: 0):
     """Sets x, y and pin order on the nodes. Returns {net: Wire}.
 
-    label_width(net) is the space to keep free for the net's name beside its driver.
+    label_width(net) is the space to keep free for the net's name beside its driver, and
+    hint_width(pin, net) the least width between an input pin and the column before it.
     """
     uses = defaultdict(int)
     for n in nodes:
@@ -84,7 +85,7 @@ def layout(nodes, label_width):
     _add_crossings(nodes, layers, live)
     _order(layers, live)
     _place_rows(layers, live)
-    return _route(layers, live, label_width)
+    return _route(layers, live, label_width, hint_width)
 
 
 # ------------------------------------------------------------------ columns
@@ -344,7 +345,7 @@ def _pack(layer, wanted, weights):
 
 # ------------------------------------------------------------------ channels
 
-def _route(layers, live, label_width):
+def _route(layers, live, label_width, hint_width):
     wires = defaultdict(Wire)
     x = 0
     for c, layer in enumerate(layers):
@@ -382,6 +383,9 @@ def _route(layers, live, label_width):
             tracks = _tracks(nets)
         first = right_edge + labels + MARGIN
         next_x = first + max(tracks.values(), default=0) * TRACK + MARGIN
+        hints = [hint_width(n.left[i][0], net) for net, n, i in _pins(layers[c + 1], "left", live)
+                 if n.box]
+        next_x = max(next_x, right_edge + labels + max(hints, default=0))
         for net, (ls, rs) in nets.items():
             w = wires[net]
             ys = sorted({*ls, *rs})

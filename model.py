@@ -59,6 +59,7 @@ class Net:
     width: str = ""
     symbols: list = field(default_factory=list)  # slang symbols drawn as this net, for tracing.py
     paths: list = field(default_factory=list)    # other signals that share bits with this net
+    hint: str = ""           # in a schematic: its name, or else what computes it
 
     @property
     def is_clock_reset(self):
