@@ -2,6 +2,7 @@ import time
 from pathlib import Path
 
 import pytest
+from PyQt6.QtCore import QPointF
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import model
@@ -73,6 +74,32 @@ def test_register():
     assert (box.kind, box.name, box.module, box.params) == \
         ("reg", "q", "register", "asynchronous reset to 1")
     assert [p.name.split(" ")[0] for p in box.pins if p.low] == ["ARST", "EN"]
+
+
+def test_symbols():
+    def symbol(kind, a, b=()):
+        n = read({"a": ("input", [2, 3, 4])}, {"g": bit_cell(
+            kind, {"A": a, "B": list(b)} if b else {"A": a}, {"Y": [9]})}, {"a": [2, 3, 4]})
+        s = n.boxes[0].symbol
+        return s and (s.shape, s.inverted, s.text)
+    assert symbol("$and", [2], [3]) == ("and", False, "")
+    assert symbol("$xnor", [2, 3], [3, 4]) == ("xor", True, "")
+    assert symbol("$eq", [2], [3]) == ("xor", True, "")
+    assert symbol("$eq", [2, 3], [3, 4]) == ("xor", True, "==")
+    assert symbol("$ne", [2, 3], [3, 4]) == ("xor", False, "!=")
+    assert symbol("$reduce_and", [2, 3, 4]) == ("and", False, "all")
+    assert symbol("$reduce_or", [2, 90, 4]) == ("or", False, "any")
+    assert symbol("$logic_not", [2]) == ("not", True, "")
+    assert symbol("$logic_not", [2, 3]) == ("or", True, "any")
+    assert symbol("$add", [2, 3], [3, 4])[0] == "adder"
+    assert symbol("$lt", [2, 3], [3, 4]) == ("op", False, "<")
+    assert symbol("$fa", [2], [3]) is None               # stays a box
+
+
+def test_gate_inputs_as_separate_lines():
+    cell = bit_cell("$reduce_and", {"A": [2, 3]}, {"Y": [9]})
+    n = read({"a": ("input", [2]), "b": ("input", [3])}, {"g": cell}, {"a": [2], "b": [3]})
+    assert n.boxes[0].symbol.text == ""
 
 
 def chain(length):
@@ -207,6 +234,16 @@ def test_show_schematic(window):
     assert Path(window.source.file).name == "uart.sv"
 
     boxes = schematic(window, "soc_top.u_uart.u_tx")
+    items = {i.box.name: i for i in window.diagram.boxes}
+    assert items["mux"].node.shape and not items["sh"].node.shape
+    mux = items["mux"]
+    assert "".join(p.name[0] for p, _ in mux.node.left) in ("ABS", "ABBS")   # the select is last
+    for i, (pin, key) in enumerate(mux.node.left):
+        assert mux.pin_at(QPointF(2, mux.node.pin_y(i) - mux.node.y)) == (pin, key)
+    window.grab()
+    window.symbols.setChecked(False)
+    assert not any(i.node.shape for i in window.diagram.boxes)
+    window.symbols.setChecked(True)
     assert {"sh", "&&", "!", "mux", "≠ 0"} == set(boxes)
     window.click(boxes["&&"])
     assert "start && !busy" in window.source.editor.textCursor().block().text()

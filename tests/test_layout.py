@@ -3,7 +3,10 @@ from collections import defaultdict
 
 import pytest
 
+from gates import Shape
 from layout import Node, layout
+from model import Box, Pin
+from netlist import Symbol
 
 
 def random_nodes(rng):
@@ -66,10 +69,10 @@ def check(nodes, wires):
                     parent[root(i)] = root(j)
         assert len({root(i) for i in range(len(parent))}) == 1, "net is in pieces"
         for n in nodes:
-            for side, x in ((n.left, n.x), (n.right, n.x + n.width)):
-                for i, (_, k) in enumerate(side):
+            for side, x in (("left", n.x), ("right", n.x + n.width)):
+                for i, (_, k) in enumerate(getattr(n, side)):
                     if k == net:
-                        y = n.pin_y(i)
+                        y = n.pin_y(i, side)
                         assert any(touch(line, (x, y, x, y)) for line in wire.lines), "loose pin"
 
 
@@ -77,6 +80,28 @@ def check(nodes, wires):
 def test_random_netlists(seed):
     nodes = random_nodes(random.Random(seed))
     check(nodes, layout(nodes, lambda net: 40))
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_random_gates(seed):
+    """With pins in rows of their own, as gates have them, some of them in a fixed order."""
+    rng = random.Random(seed)
+    nodes = random_nodes(rng)
+    symbols = [Symbol("and"), Symbol("not", operands="A"), Symbol("op", fixed=True, named=True),
+               Symbol("mux", fixed=True, select="S"), Symbol("buf", operands="A", select="E")]
+    gates = [n for n in nodes if n.box and rng.random() < 0.7]
+    for n in gates:
+        left = [(Pin(rng.choice(["A", "B", "S", "E", "A[1] = x"]), "in", nets=[k]), k)
+                for _, k in n.left]
+        right = [(Pin("Y", "out", nets=[k]), k) for _, k in n.right]
+        n.shape = Shape(Box("g", "gate", "", "", [], symbol=rng.choice(symbols)), left, right, len)
+        n.left, n.right, n.width = n.shape.left, right, n.shape.width
+    check(nodes, layout(nodes, lambda net: 40))
+    for n in gates:
+        ranks = [n.rank(p) for p, _ in n.left]
+        assert ranks == sorted(ranks)
+        rows = n.shape.places[0]
+        assert len(set(rows)) == len(rows) == len(n.left) and max(rows, default=0) < n.rows
 
 
 def test_empty():

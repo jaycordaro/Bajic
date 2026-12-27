@@ -49,6 +49,7 @@ class Box:
     target: object = None    # Module to open or show
     where: tuple = None      # (file, line) of the instantiation
     paths: list = field(default_factory=list)    # hierarchical paths of the instances
+    symbol: object = None    # netlist.Symbol, if there is a usual way to draw the cell
 
 
 @dataclass

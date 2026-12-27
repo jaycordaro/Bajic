@@ -96,6 +96,11 @@ viewer's environment or in a `.venv` beside `sv_viewer.py`, or a `yosys` on the 
 "Show schematic" compiles the module as it is used in the design, with its parameters. Registers and
 memories are green, operators yellow. Click one to see its code.
 
+- Cells are drawn with the usual symbols: gates, muxes, adders, buffers. `==` is an XNOR and `!=` an XOR,
+  with the operator written inside if they compare several bits. Other operators are circles. "all" or "any"
+  in a gate means that its one input line is a bus, all or any bits of which count.
+- In a mux, 0 and 1 show which input the select, from below, chooses. A triangle marks a clock.
+- Without "Gate symbols" in the toolbar, every cell is a box that names its pins.
 - A pin says what its wire cannot: `A = 8'h80` is a constant, `B = sh[0]` one bit of the wire. A circle
   marks an active low pin or a falling clock edge.
 - "Show the logic around" a signal shows what computes it and what uses it, up to the next registers,
@@ -213,7 +218,7 @@ plane tab from RTL.
 
 - `model.py` reads the design with slang
 - `layout.py` places and routes
-- `diagram.py` and `source_view.py` are the two panes
+- `diagram.py` and `source_view.py` are the two panes, and `gates.py` draws the symbols of cells
 - `tracing.py` finds drivers and loads
 - `trace_view.py` lists them, and `message_view.py` is the panel at the bottom with the tabs
 - `source_index.py` finds what a name in the source stands for

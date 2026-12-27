@@ -12,7 +12,7 @@ No Qt in here.
 """
 import re
 from collections import defaultdict, deque
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from model import Box, Contents, K, Net, Pin
 
@@ -42,6 +42,71 @@ _CELLS = {
     "mux": ("mux", "S ? B : A"), "pmux": ("case", "part of B for the bit set in S, else A"),
     "bmux": ("[ ]", "select from A at S"), "tribuf": ("tri", "tri-state"),
 }
+
+
+@dataclass
+class Symbol:
+    """How a cell is drawn: see gates.py."""
+    shape: str               # and, or, xor, not, buf, mux, adder or op (a circle)
+    inverted: bool = False
+    text: str = ""           # written in the symbol
+    operands: str = "AB"
+    fixed: bool = False      # A has to stay above B
+    named: bool = False      # write the names of the pins
+    select: str = ""         # the pin that enters from below
+    inside: dict = field(default_factory=dict)   # {pin: text at the inner side}
+
+    def below(self, pin):
+        return bool(self.select) and pin.split(" ")[0].split("[")[0] == self.select
+
+    def rank(self, pin):
+        """Pins are sorted by this first, and then to avoid crossings."""
+        return 9 if self.below(pin) else self.operands.find(pin[0]) if self.fixed else 0
+
+
+def _symbol(kind, connections, pins):
+    """The Symbol of a Yosys cell, or None."""
+    wide = any(len(connections.get(p, ())) > 1 for p in "AB")
+    # Whether one line stands for several inputs of a gate.
+    bus = len(connections.get("A", ())) > sum(p.name[0] == "A" for p in pins)
+    gate = {"and": "and", "or": "or", "xor": "xor", "xnor": "xor"}
+    if kind in gate:
+        return Symbol(gate[kind], kind == "xnor")
+    if kind.startswith("reduce_"):
+        what = kind[7:]
+        shape = "or" if what == "bool" else gate[what]
+        text = {"and": "all", "or": "any"}.get(shape, "") if bus else ""
+        return Symbol(shape, what == "xnor", text, "A")
+    if kind in ("logic_and", "logic_or"):
+        text = {"logic_and": "&&", "logic_or": "||"}[kind]
+        return Symbol(kind[6:], text=text if wide else "")
+    if kind == "logic_not" and wide:
+        return Symbol("or", True, "any", "A")    # no bit is set
+    if kind in ("not", "logic_not"):
+        return Symbol("not", True, operands="A")
+    if kind == "pos":
+        return Symbol("buf", operands="A")
+    if kind == "tribuf":
+        return Symbol("buf", operands="A", select="EN")
+    if kind in ("eq", "eqx", "ne", "nex"):       # one xnor or xor for each pair of bits
+        return Symbol("xor", kind[0] == "e", _CELLS[kind][0] if wide else "")
+    if kind == "mux":
+        return Symbol("mux", fixed=True, select="S", inside={"A": "0", "B": "1"})
+    if kind == "pmux":
+        return Symbol("mux", fixed=True, named=True, select="S")
+    if kind == "bmux":
+        return Symbol("mux", operands="A", select="S")
+    if kind == "shiftx":
+        return Symbol("mux", operands="A", select="B")
+    if kind in ("add", "sub"):
+        return Symbol("adder", text=_CELLS[kind][0], fixed=kind == "sub", named=kind == "sub")
+    if kind == "neg":
+        return Symbol("op", text="−", operands="A")
+    if kind in ("mul", "div", "mod", "divfloor", "modfloor", "pow", "lt", "le", "gt", "ge", "shl",
+                "shr", "sshl", "sshr", "shift"):
+        ordered = kind != "mul"
+        return Symbol("op", text=_CELLS[kind][0], fixed=ordered, named=ordered)
+    return None
 
 
 def _number(text):
@@ -306,7 +371,8 @@ class Netlist:
         title, words = _CELLS.get(kind[1:], (kind[1:], "Yosys cell"))
         if kind == "$logic_not" and len(cell["connections"]["A"]) > 1:
             title, words = "= 0", "no bit set"
-        return Box(name, "gate", title, words, pins, where=where)
+        return Box(name, "gate", title, words, pins, where=where,
+                   symbol=_symbol(kind[1:], cell["connections"], pins))
 
     def _where(self, src):
         """(file, line) from Yosys's file:line.column-line.column|..."""

@@ -6,7 +6,8 @@ from PyQt6.QtGui import (QFont, QFontMetricsF, QPainter, QPainterPath, QPainterP
                          QPolygonF)
 from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QMenu
 
-from layout import HEAD, ROW, Node, layout
+import gates
+from layout import ROW, Node, layout
 from tracing import DRIVERS, LOADS, port_symbol
 
 PAD = 9
@@ -33,9 +34,10 @@ class _Fonts:
 
 
 class BoxItem(QGraphicsItem):
-    def __init__(self, box, node, colors, fonts):
+    def __init__(self, box, node, colors, fonts, clock_marks=False):
         super().__init__()
         self.box, self.node, self.colors, self.fonts = box, node, colors, fonts
+        self.clock_marks = clock_marks and box.kind == "reg"
         self.selected = self.hover = False
         self.setPos(node.x, node.y)
         self.setZValue(2)
@@ -70,9 +72,9 @@ class BoxItem(QGraphicsItem):
 
     def pin_at(self, pos):
         """(Pin, net key) of the row at a point inside the box, or None."""
-        side = self.node.left if pos.x() < self.node.width / 2 else self.node.right
-        row = int(pos.y() // ROW) - HEAD
-        return side[row] if 0 <= row < len(side) else None
+        side = "left" if pos.x() < self.node.width / 2 else "right"
+        return next((pin for i, pin in enumerate(getattr(self.node, side))
+                     if self.node.pin_row(i, side) == pos.y() // ROW), None)
 
     def hoverEnterEvent(self, _):
         self.hover = True
@@ -86,6 +88,10 @@ class BoxItem(QGraphicsItem):
         c, b, w, h = self.colors, self.box, self.node.width, self.node.height
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         edge = c["hot"] if self.selected else c[b.kind + "_edge"]
+        if self.node.shape:
+            gates.paint(p, self.node, b, c, self.fonts, edge,
+                        2.4 if self.selected or self.hover else 1.4)
+            return
         pen = QPen(edge, 2.4 if self.selected or self.hover else 1.3)
         if b.kind in ("unresolved", "logic"):
             pen.setStyle(Qt.PenStyle.DashLine)
@@ -111,11 +117,14 @@ class BoxItem(QGraphicsItem):
         p.setFont(self.fonts.pin)
         for side, pins in (("left", self.node.left), ("right", self.node.right)):
             for i, (pin, _) in enumerate(pins):
-                y = (HEAD + i) * ROW
+                y = self.node.pin_row(i, side) * ROW
+                clock = self.clock_marks and pin.name.split(" ")[0].lower() == "clk"
                 align = Qt.AlignmentFlag.AlignVCenter | (
                     Qt.AlignmentFlag.AlignLeft if side == "left" else Qt.AlignmentFlag.AlignRight)
                 p.setPen(c["text"] if pin.nets else c["dim"])
-                p.drawText(QRectF(PAD, y, w - 2 * PAD, ROW), align, _short(pin.name, 32))
+                p.drawText(QRectF(PAD + 3 * clock, y, w - 2 * PAD, ROW), align, _short(pin.name, 32))
+                if clock:
+                    gates.clock_mark(p, y + ROW / 2, edge)
                 p.setPen(QPen(edge, 1))
                 if pin.low:                       # the usual circle for an active low pin
                     p.setBrush(c["canvas"])
@@ -254,6 +263,7 @@ class Diagram(QGraphicsView):
         self.can_show_asm = lambda: False         # set by the window
         self.value_size = lambda net: 0           # characters to keep free for its value
         self.waves_menu = lambda menu, name, symbols, box: None     # adds "Add to the waves"
+        self.symbols = True                       # draw cells as gates, where possible
         self._press = None
         self._fitted = True
 
@@ -282,6 +292,9 @@ class Diagram(QGraphicsView):
                         fonts.width["title"](title) + (24 if b.kind == "hier" else 0),
                         fonts.width["module"](b.module)) + 2 * PAD
             node = Node(b.id, width, left, right)
+            if self.symbols and b.symbol:
+                node.shape = gates.Shape(b, left, right, fonts.width["net"])
+                node.left, node.width = node.shape.left, node.shape.width
             nodes.append(node)
             items.append((b, node))
             for p, k in left + right:
@@ -308,6 +321,10 @@ class Diagram(QGraphicsView):
                 if (n := min(self.value_size(net), VALUE))}
         wires = layout(nodes, lambda k: fonts.width["net"](label(k)) + 10 + room.get(k, 0))
 
+        gate_pins = {(n.x, n.pin_y(i)) for n in nodes if n.shape for i in range(len(n.left))}
+        for wire in wires.values():               # gates have lines there instead of arrow heads
+            wire.ends = [e for e in wire.ends if e not in gate_pins]
+
         scene = QGraphicsScene(self)
         self.boxes, self.wires = [], []
         for key, wire in wires.items():
@@ -317,7 +334,7 @@ class Diagram(QGraphicsView):
             self.wires.append(item)
         for thing, node in items:
             if node.box:
-                item = BoxItem(thing, node, self.colors, fonts)
+                item = BoxItem(thing, node, self.colors, fonts, self.symbols)
                 self.boxes.append(item)
             else:
                 item = PortItem(thing, node, self.colors, fonts)

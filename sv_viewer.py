@@ -202,7 +202,9 @@ class Window(QMainWindow):
         self.clocks.setToolTip("Draw nets whose name looks like a clock or a reset")
         self.arrays = QCheckBox("Expand arrays")
         self.arrays.setToolTip("Draw every instance of a generate loop or instance array")
-        for box in (self.clocks, self.arrays):
+        self.symbols = QCheckBox("Gate symbols", checked=True)
+        self.symbols.setToolTip("Draw the cells of a schematic as gates, muxes and adders")
+        for box in (self.clocks, self.arrays, self.symbols):
             box.toggled.connect(lambda _: self.draw())
             bar.addWidget(box)
         self._update_actions()
@@ -981,6 +983,7 @@ class Window(QMainWindow):
                 contents = self.here.contents(self.arrays.isChecked())
             else:
                 contents = model.tops_contents(self.design)
+            self.diagram.symbols = self.symbols.isChecked()
             self.diagram.show_contents(contents, self.clocks.isChecked())
             self._show_values()
         finally:
