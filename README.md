@@ -54,8 +54,9 @@ Cmd+P goes to the search box. Return opens the first result, the arrow keys reac
 ## Trace drivers and loads
 
 A trace follows the signal through ports, up and down the hierarchy, to the code that assigns it
-(drivers) or reads it (loads). The places are listed below the source. Click one to see its line, with
-the signal highlighted in the diagram it belongs to. A single result opens at once; Back returns.
+(drivers) or reads it (loads). The places are listed in the Trace tab at the bottom. Click one to see
+its line, with the signal highlighted in the diagram it belongs to. A single result opens at once; Back
+returns. Earlier traces stay in the list; click the signal itself for its declaration.
 
 - Tracing a pin follows only the bits connected to it: a pin on `sync[4]` leads to the driver of bit 4.
   Tracing a wire covers the whole signal.
@@ -65,6 +66,16 @@ the signal highlighted in the diagram it belongs to. A single result opens at on
 - An index that is not constant counts as the whole signal.
 - Assignments by hierarchical reference from another module (`u_x.sig = 1`) are not found.
 - A list ends after about 2000 places.
+
+## Trace list and console
+
+The panel at the bottom has three tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
+
+- "Trace" keeps the last 200 traces, each with the places it found. With an active driver it also shows
+  the value and the time. Cmd+R looks up where the lines are now; those that are gone turn grey.
+- "Console" logs, with the time, what was opened and shown, every trace with its results, what Yosys did,
+  and all messages and errors. Select text to copy it.
+- "Waves" shows what a simulation recorded. See below.
 
 ## From the source to the diagram
 
@@ -138,7 +149,7 @@ of each there are, and the depth in cells.
 ## Waves
 
 "Waves" in the toolbar (Cmd+Shift+W), or `--waves sim.vcd` when starting, opens a VCD file that a simulation
-recorded with `$dumpfile` and `$dumpvars`. The panel at the bottom shows signals over time. The diagram and
+recorded with `$dumpfile` and `$dumpvars`. The Waves tab at the bottom shows signals over time. The diagram and
 the source show the values at its cursor.
 
 - Right-click a wire, a pin, a port or a name in the source and choose "Add … to the waves"; on a box this
@@ -166,6 +177,7 @@ Right-click a wire, a pin, a port, a name in the source or a signal in the waves
 driver", or press D in the waves. The viewer takes the signal's last change up to the cursor, finds the
 assignment that made it, and goes to that line. The cursor moves to the time of the change, or to the clock
 edge that caused it, so that the values beside the code are the ones it used. Trace the next signal from there.
+The result is also added to the Trace tab, which opens if there is more than one place or a warning.
 
 - To find the assignment, the `always` block is run with the recorded values: `if`, `case`, loops and
   temporary variables count. If only some bits changed, only their drivers are shown. Of a `?:` over several
@@ -203,7 +215,7 @@ plane tab from RTL.
 - `layout.py` places and routes
 - `diagram.py` and `source_view.py` are the two panes
 - `tracing.py` finds drivers and loads
-- `trace_view.py` lists them
+- `trace_view.py` lists them, and `message_view.py` is the panel at the bottom with the tabs
 - `source_index.py` finds what a name in the source stands for
 - `search.py` finds names
 - `nav_view.py` is the panel with the tree
@@ -211,7 +223,7 @@ plane tab from RTL.
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
-- `waves.py` reads VCD files and finds the design in them, and `wave_view.py` is their panel
+- `waves.py` reads VCD files and finds the design in them, and `wave_view.py` is their tab
 - `active.py` finds the active driver by running code with recorded values
 - `liberty.py` reads cell libraries for the estimates
 

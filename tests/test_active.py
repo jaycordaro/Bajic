@@ -185,7 +185,8 @@ def test_from_a_wire(window):
                                       *window.diagram._nets_target([wire.net.key]))
     next(a for a in menu.actions() if a.text() == "Trace active driver of q").trigger()
     assert shown_line(window) == line_of("REG") and window.waves.cursor == 45
-    assert "Active driver of <b>q</b>, d→9 at 45 ns" == window.traces.title.text()
+    top = window.traces.topLevelItem(0)
+    assert [top.text(i) for i in (0, 2, 3)] == ["Active driver of q", "d→9", "45 ns"]
     assert "next=9→d" in window._note(line_of("REG"))
 
 
@@ -197,6 +198,7 @@ def test_step_by_step_in_the_waves(window):
     c.current = next(r for r in c.rows if r.path == "top.b.next")
     QTest.keyClick(c, Qt.Key.Key_D)
     assert shown_line(window) == line_of("TAKE") and c.cursor == 15
+    assert c.isVisible() and window.traces.topLevelItemCount() == 1      # stays in the waves
     c.current = next(r for r in c.rows if r.path == "top.bus.valid")
     QTest.keyClick(c, Qt.Key.Key_D)
     assert shown_line(window) == line_of("SEND")
@@ -209,6 +211,7 @@ def test_from_the_source(window):
     menu = QMenu(window)
     window._word_menu(menu, word)
     next(a for a in menu.actions() if a.text() == "Trace active driver of r").trigger()
-    title = window.traces.title.text()
-    assert title.startswith("Possible drivers of <b>r</b>")
+    title = window.traces.topLevelItem(0).text(0)
+    assert window.traces.isVisible()                # there is something to choose
+    assert title.startswith("Possible drivers of r;")
     assert "not recorded: top.b.hidden" in title

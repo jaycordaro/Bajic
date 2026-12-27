@@ -1,93 +1,124 @@
-"""The list below the source: what drives or reads a traced signal."""
+"""The list of traces: every signal that was traced, with what drives or reads it below."""
 import html
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QHeaderView, QLabel, QToolButton,
-                             QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import QApplication, QHeaderView, QTreeWidget, QTreeWidgetItem
 
-import tracing
+KEPT = 200                                    # traces
+_HIT = Qt.ItemDataRole.UserRole
+_TEXT, _KIND, _VALUE, _TIME, _LINE, _SCOPE = range(6)
 
 
-class TraceView(QWidget):
+@dataclass
+class Trace:
+    title: str               # "Drivers of u_tx.sh (2)"
+    signal: object           # Hit for the declaration of the signal, or None
+    hits: list
+    value: str = ""
+    time: str = ""
+    note: str = ""           # what to be careful about
+
+
+def place(hit):
+    return f"{Path(hit.where[0]).name}:{hit.where[1]}"
+
+
+class TraceView(QTreeWidget):
     chosen = pyqtSignal(object)               # Hit
 
-    def __init__(self, font):
-        super().__init__()
-        self.title = QLabel()
-        self.title.setMinimumWidth(1)
-        close = QToolButton(text="✕", autoRaise=True, toolTip="Close the list")
-        close.clicked.connect(self.hide)
-        self.list = QTreeWidget(rootIsDecorated=False, uniformRowHeights=True)
-        self.list.setHeaderLabels(["Module", "Signal", "Kind", "Line", "Source"])
-        self.list.header().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.list.setFrameShape(QTreeWidget.Shape.NoFrame)
+    def __init__(self, font, colors):
+        super().__init__(uniformRowHeights=True)
+        self.colors = colors
+        self.setHeaderLabels(["Signal, and what drives or reads it", "Kind", "Value", "Time", "Line",
+                              "Module"])
+        self.header().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        self.setColumnWidth(_TEXT, 520)
+        self.setFrameShape(QTreeWidget.Shape.NoFrame)
         self.code_font = QFont(font)
-        self.code_font.setPointSizeF(self.list.font().pointSizeF())
-        self.list.currentItemChanged.connect(self._choose)
-        self.list.itemClicked.connect(self._choose)       # again, after moving elsewhere
-        bar = QHBoxLayout()
-        bar.setContentsMargins(10, 4, 6, 4)
-        bar.addWidget(self.title, 1)
-        bar.addWidget(close)
-        column = QVBoxLayout(self)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
-        column.addLayout(bar)
-        column.addWidget(self.list)
-        self.hide()
+        self.code_font.setPointSizeF(self.font().pointSizeF())
+        self.currentItemChanged.connect(self._choose)
+        self.itemClicked.connect(self._choose)            # again, after moving elsewhere
 
     def clear(self):
-        self.list.blockSignals(True)
-        self.list.clear()
-        self.list.blockSignals(False)
-        self.hide()
+        self.blockSignals(True)
+        super().clear()
+        self.blockSignals(False)
 
-    def show_active(self, name, answer, change):
-        """What gave a signal its value; `change` says in words what and when."""
-        self.clear()
-        many = "s" * (len(answer.hits) != 1)
-        what = f"Active driver{many}" if answer.sure else f"Possible driver{many}"
-        note = ""
-        if not answer.sure and answer.missing:
-            some = ", ".join(answer.missing[:3]) + "…" * (len(answer.missing) > 3)
-            note = f"; not recorded: {html.escape(some)}"
-        elif answer.differs:
-            note = "; <b>this code gives another value</b>, so the source may not be what was simulated"
-        self.title.setText(f"{what} of <b>{html.escape(name)}</b>, {html.escape(change)}{note}")
-        self.title.setToolTip(self.title.text())
-        self._fill(answer.hits)
-
-    def show_result(self, name, direction, result):
-        self.clear()
-        name, count = html.escape(name), len(result.hits)
-        if not count:
-            what = "Nothing drives" if direction == tracing.DRIVERS else "Nothing reads"
-            self.title.setText(f"{what} <b>{name}</b>")
-        else:
-            some = "first " if result.truncated else ""
-            self.title.setText(f"{direction.capitalize()} of <b>{name}</b> ({some}{count})")
-        self.title.setToolTip("")
-        self._fill(result.hits)
-
-    def _fill(self, hits):
-        for h in hits:
-            file, line = h.where
-            item = QTreeWidgetItem([h.module.path, h.signal.rpartition(".")[2], h.kind,
-                                    f"{Path(file).name}:{line}", h.text])
-            item.setData(0, Qt.ItemDataRole.UserRole, h)
-            item.setToolTip(1, h.signal)
-            item.setFont(4, self.code_font)
-            self.list.addTopLevelItem(item)
-        for column in range(4):
-            self.list.resizeColumnToContents(column)
-        self.show()
+    def add(self, trace):
+        """Add a Trace at the end, and go to the place found if there is just one."""
+        top = QTreeWidgetItem([trace.title + (f"; {trace.note}" if trace.note else ""), "",
+                               trace.value, trace.time, "", ""])
+        bold = QFont(self.font())
+        bold.setBold(True)
+        top.setFont(_TEXT, bold)
+        top.setToolTip(_TEXT, html.escape(top.text(_TEXT)))
+        if trace.note:
+            top.setForeground(_TEXT, self.colors["hot"])
+        if trace.signal:
+            self._place(top, trace.signal)
+        for hit in trace.hits:
+            item = QTreeWidgetItem([hit.text, hit.kind])
+            item.setFont(_TEXT, self.code_font)
+            item.setToolTip(_TEXT, html.escape(f"{hit.signal}\n{hit.text}"))
+            self._place(item, hit)
+            top.addChild(item)
+        self.blockSignals(True)
+        self.addTopLevelItem(top)
+        while self.topLevelItemCount() > KEPT:
+            self.takeTopLevelItem(0)
+        top.setExpanded(True)
+        self.setCurrentItem(top)
+        self.blockSignals(False)
+        for column in range(_KIND, _SCOPE + 1):
+            self.resizeColumnToContents(column)
         # Make room for the list now: the source pane scrolls to a line by its current height.
         QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
-        if len(hits) == 1:
-            self.list.setCurrentItem(self.list.topLevelItem(0))
+        self.scrollToItem(top, QTreeWidget.ScrollHint.PositionAtTop)
+        if len(trace.hits) == 1:
+            self.setCurrentItem(top.child(0))
+
+    def _place(self, item, hit):
+        item.setData(0, _HIT, hit)
+        item.setText(_LINE, place(hit))
+        item.setText(_SCOPE, hit.module.path)
+
+    def follow(self, design):
+        """Keep the list for a design that was read again: find the lines where they are now."""
+        files = {}
+
+        def moved(hit):
+            file, line = hit.where
+            if file not in files:
+                try:
+                    text = Path(file).read_text("utf-8", "replace")
+                except OSError:
+                    text = ""
+                files[file] = [t.strip() for t in text.splitlines()]
+            lines, module = files[file], design.find(hit.module.path)
+            same = [i for i, t in enumerate(lines, 1) if t == hit.text]
+            if module is None or not same:
+                return None
+            return replace(hit, module=module, where=(file, min(same, key=lambda i: abs(i - line))))
+
+        def update(item):
+            old = item.data(0, _HIT)
+            if old is not None:
+                hit = moved(old)
+                if hit:
+                    self._place(item, hit)
+                else:
+                    item.setData(0, _HIT, None)
+                    item.setToolTip(_TEXT, "This is no longer in the source")
+                    for column in range(self.columnCount()):
+                        item.setForeground(column, self.colors["dim"])
+            for i in range(item.childCount()):
+                update(item.child(i))
+        for i in range(self.topLevelItemCount()):
+            update(self.topLevelItem(i))
 
     def _choose(self, item, _=None):
-        if item is not None:
-            self.chosen.emit(item.data(0, Qt.ItemDataRole.UserRole))
+        if item is not None and item.data(0, _HIT) is not None:
+            self.chosen.emit(item.data(0, _HIT))

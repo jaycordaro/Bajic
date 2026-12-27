@@ -231,7 +231,23 @@ def test_values_beside_the_wires(window):
     assert set(beside(window).values()) == {""}
     window.waves.annotate.setChecked(True)
     window.close_waves()
-    assert set(beside(window).values()) == {""} and not window.waves.isVisible()
+    assert set(beside(window).values()) == {""}
+    assert window.waves.open.isVisible() and not window.waves.file.isVisible()
+
+
+def test_waves_are_a_tab(window):
+    tabs = window.messages
+    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Trace", "Console", "Waves"]
+    window.toggle_waves()
+    assert not tabs.isVisible()
+    window.toggle_waves()
+    assert window.waves.isVisible()
+    tabs.setCurrentWidget(tabs.console)
+    window.toggle_waves()                                         # to the tab, not away
+    assert window.waves.isVisible()
+    tabs.setCurrentWidget(tabs.console)
+    window._add_waves([window.design.tops[0].symbol.body.lookupName("mid")])
+    assert window.waves.isVisible() and window.waves.canvas.current.path == "top.mid"
 
 
 def test_values_in_the_source(window):

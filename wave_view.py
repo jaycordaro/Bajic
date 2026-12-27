@@ -6,8 +6,8 @@ from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetricsF, QPainter, QPen, QPolygonF
-from PyQt6.QtWidgets import (QAbstractScrollArea, QCheckBox, QHBoxLayout, QLabel, QMenu, QToolButton,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QAbstractScrollArea, QCheckBox, QHBoxLayout, QLabel, QMenu, QPushButton,
+                             QToolButton, QVBoxLayout, QWidget)
 
 import waves
 
@@ -392,7 +392,8 @@ class WaveCanvas(QAbstractScrollArea):
             p.setPen(c["dim"])
             p.drawText(QRectF(0, RULER, w, h - RULER), Qt.AlignmentFlag.AlignCenter,
                        "Right-click a wire, a box or a name in the source and choose "
-                       "“Add to the waves”")
+                       "“Add to the waves”" if self.dump else
+                       "Open the VCD file of a simulation to see its signals here")
 
     def _ticks(self, p, w, h):
         """Draw the vertical lines; returns (x, text) for the ruler."""
@@ -552,7 +553,7 @@ class WaveView(QWidget):
         self._with_dump = [menu.addAction("Read the file again", self.reload_wanted.emit),
                            menu.addAction("Place of the design in the file…",
                                           self.scope_wanted.emit),
-                           menu.addAction("Remove all signals", self._remove_all),
+                           menu.addAction("Remove all signals", self.clear),
                            menu.addAction("Close the file", self.close_wanted.emit)]
         self.file.setMenu(menu)
         self.note = QLabel()
@@ -563,6 +564,9 @@ class WaveView(QWidget):
         self.annotate.toggled.connect(lambda _: self.moved.emit())
         bar = QHBoxLayout()
         bar.setContentsMargins(6, 3, 6, 3)
+        self.open = QPushButton("Open a VCD file…")      # in place of the menu, without a file
+        self.open.clicked.connect(lambda: self.open_wanted.emit())
+        bar.addWidget(self.open)
         bar.addWidget(self.file)
         bar.addWidget(self.note, 1)
         bar.addWidget(self.time)
@@ -578,16 +582,12 @@ class WaveView(QWidget):
             b.clicked.connect(lambda _, s=slot: s())
             bar.addWidget(b)
         bar.addWidget(self.annotate)
-        close = QToolButton(text="✕", autoRaise=True, toolTip="Hide the waves")
-        close.clicked.connect(self.hide)
-        bar.addWidget(close)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         column.addLayout(bar)
         column.addWidget(self.canvas)
         self.show_dump(None)
-        self.hide()
 
     @property
     def rows(self):
@@ -598,7 +598,9 @@ class WaveView(QWidget):
         return self.canvas.cursor
 
     def show_dump(self, dump, note=""):
-        self.file.setText(f"{Path(dump.path).name} " if dump else "Waves ")
+        self.open.setVisible(dump is None)
+        self.file.setVisible(dump is not None)
+        self.file.setText(f"{Path(dump.path).name} " if dump else "")
         self.file.setToolTip(dump.path if dump else "")
         self.note.setText(note)
         self.note.setToolTip(note)
@@ -619,9 +621,8 @@ class WaveView(QWidget):
         self.canvas.changed()
         bar = self.canvas.verticalScrollBar()
         bar.setValue(bar.maximum())
-        self.show()
 
-    def _remove_all(self):
+    def clear(self):
         self.rows.clear()
         self.canvas.changed()
 
