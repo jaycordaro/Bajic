@@ -1,0 +1,44 @@
+/* A small made-up library for the tests, written in the ways that real ones are. { */
+library ("tiny") {
+  delay_model : table_lookup;
+  capacitive_load_unit (1, pf);
+  operating_conditions (tt) { process : 1; voltage : 1.0; }
+  cell ("INV_1") { area : 1;
+    pg_pin (VDD) { pg_type : primary_power; }
+    pin ("A") { direction : "input"; capacitance : 0.001; }
+    pin ("Y") { direction : "output"; function : "A'";
+      timing () { related_pin : "A"; timing_sense : negative_unate;
+        cell_rise (t2) { index_1 ("0.1, 0.2"); values ( \
+          "0.1, 0.2", \
+          "0.3, 0.4" ); } } } }
+  cell (INV_4) { area : 3; pin (A) { direction : input; } pin (Y) { direction : output; function : "!A"; } }
+  cell (BUF_1) { area : 1.5; pin (A) { direction : input; } pin (Y) { direction : output; function : "A"; } }
+  cell (CHEAP_NAND) { area : 0.1; dont_use : true;
+    pin (A, B) { direction : input; } pin (Y) { direction : output; function : "!(A&B)"; } }
+  cell (NAND2_1) { area : 2; pin (A, B) { direction : input; } pin (Y) { direction : output; function : "(A B)'"; } }
+  cell (NOR2_1) { area : 2; pin (A) { direction : input; } pin (B) { direction : input; }
+    pin (Y) { direction : output; function : "!(A + B)"; } }
+  cell (XOR2_1) { area : 4; pin (A, B) { direction : input; } pin (Y) { direction : output; function : "A ^ B"; } }
+  cell (AOI21_1) { area : 3; pin (A1, A2, B) { direction : input; }
+    pin (Y) { direction : output; function : "!((A1 * A2) + B)"; } }
+  cell (FA_1) { area : 9; pin (A, B, CI) { direction : input; }
+    pin (CO) { direction : output; function : "(A B) + (CI (A + B))"; }
+    pin (S) { direction : output; function : "A ^ B ^ CI"; } }
+  cell (DFF_1) { area : 8; ff (IQ, IQN) { clocked_on : "CK"; next_state : "D"; }
+    pin (D) { direction : input; } pin (CK) { direction : input; clock : true; }
+    pin (Q) { direction : output; function : "IQ"; } }
+  cell (DFFR_1) { area : 10; ff ("IQ", "IQN") { clocked_on : "CK"; next_state : "D"; clear : "RN'"; }
+    pin (D) { direction : input; } pin (RN) { direction : input; }
+    pin (CK) { direction : input; clock : true; } pin (Q) { direction : output; function : "IQ"; } }
+  cell (EDFF_1) { area : 11; ff (IQ, IQN) { clocked_on : "CK"; next_state : "((EN IQ) + (EN' D))"; }
+    pin (D) { direction : input; } pin (EN) { direction : input; }
+    pin (CK) { direction : input; clock : true; } pin (Q) { direction : output; function : "IQ"; } }
+  cell (SDFF_1) { area : 1; ff (IQ, IQN) { clocked_on : "CK"; next_state : "(SE SI) + (SE' D)"; }
+    pin (D, SI, SE) { direction : input; }
+    pin (CK) { direction : input; clock : true; } pin (Q) { direction : output; function : "IQ"; } }
+  cell (ICG_1) { area : 6; clock_gating_integrated_cell : "latch_posedge";
+    statetable ("CK EN", "IQ") { table : "L L : - : L, L H : - : H, H - : - : N"; }
+    pin (CK, EN) { direction : input; } pin (GCK) { direction : output; state_function : "CK * IQ"; } }
+  cell (ANTENNA) { area : 1; pin (A) { direction : input; } }
+  cell (FILL_1) { area : 1; }
+}

@@ -87,6 +87,7 @@ class NavView(QWidget):
     entry_chosen = pyqtSignal(object)             # search.Entry
     source_wanted = pyqtSignal(object)            # model.Module, from the context menu
     schematic_wanted = pyqtSignal(object)         # model.Module, from the context menu
+    estimate_wanted = pyqtSignal(object)          # model.Module, from the context menu
 
     def __init__(self, colors):
         super().__init__()
@@ -235,6 +236,7 @@ class NavView(QWidget):
             menu.addAction("Show RTL", lambda: self.source_wanted.emit(module))
             if not place.symbol.isInterface:
                 menu.addAction("Show schematic", lambda: self.schematic_wanted.emit(module))
+                menu.addAction("Show estimates", lambda: self.estimate_wanted.emit(module))
         if place:
             path = place.path
             if isinstance(data, search.Entry) and data.kind == search.SIGNAL:

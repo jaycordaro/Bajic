@@ -328,6 +328,26 @@ def test_other_code_does_not_compile(window, tmp_path):
 
 
 @needs_yosys
+def test_bits_are_numbered_as_declared(window, tmp_path):
+    (tmp_path / "t.sv").write_text("""
+        module leaf(input logic [7:4] a, input logic [0:3] u, output logic [11:8] y);
+          assign y = a ^ u; endmodule
+        module t(input logic [7:4] a, input logic [0:7] u, input logic [3:0] n, output logic p, r, s,
+                 output logic [11:8] y, output logic [15:12] z);
+          leaf l(.a({a[5:4], 2'b01}), .u({2'b10, u[6:7]}), .y);
+          assign p = a[5] & u[1];
+          assign r = &u[2:5];
+          assign s = |n[2:1];
+          assign z = {a[7:6], 2'b10}; endmodule""")
+    window.open([str(tmp_path)])
+    schematic(window, "t")
+    found = {p.name for i in window.diagram.boxes for p in i.box.pins if p.dir == "in"}
+    assert found == {"A = a[5]", "B = u[1]", "A = u[2:5]", "A = n[2:1]",
+                     "a[5:4] = 2'h1", "a[7:6] = a[5:4]", "u[0:1] = 2'h2", "u[2:3] = u[6:7]"}
+    assert {"z[13:12] = 2'h2", "z[15:14] = a[7:6]"} <= {p.name for p in window.schematic.netlist.ports}
+
+
+@needs_yosys
 def test_removed_signal(window, tmp_path):
     (tmp_path / "t.sv").write_text("module t(input logic a, output logic y); logic k;"
                                    " assign k = 1'b0; assign y = a; endmodule")

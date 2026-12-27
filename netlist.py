@@ -14,7 +14,7 @@ import re
 from collections import defaultdict, deque
 from dataclasses import dataclass, replace
 
-from model import Box, Contents, Net, Pin
+from model import Box, Contents, K, Net, Pin
 
 MAX_CELLS = 300              # drawn at once; more than this is unreadable
 MAX_AROUND = 120             # cells around one signal
@@ -59,8 +59,31 @@ def _constant(bits):
     return f"{len(bits)}'b{text}" if set(text) & set("xz") else f"{len(bits)}'h{int(text, 2):x}"
 
 
-def _span(name, lo, hi):
+def _span(name, lo, hi, declared=None):
+    """Bits lo..hi, counted from the lowest, with the numbers they have in the `declared` range."""
+    if declared:
+        left, right = declared
+        step = 1 if left >= right else -1
+        lo, hi = right + step * lo, right + step * hi
     return f"{name}[{lo}]" if lo == hi else f"{name}[{hi}:{lo}]"
+
+
+def _declared(net):
+    """(left, right) of a signal in Yosys's JSON: [7:4] or [0:3]."""
+    low = net.get("offset", 0)
+    high = low + len(net["bits"]) - 1
+    return (low, high) if net.get("upto") else (high, low)
+
+
+def _port_ranges(module):
+    """{port: (left, right)} of a module, for ports that are plain vectors."""
+    out = {}
+    for p in module.symbol.body.portList if module else ():
+        if p.kind == K.Port:
+            t = p.type.canonicalType
+            if t.kind == K.PackedArrayType and t.elementType.bitWidth == 1:
+                out[p.name] = t.range.left, t.range.right
+    return out
 
 
 @dataclass
@@ -70,11 +93,12 @@ class _Named:
     lo: int
     width: int               # of the net
     whole: bool              # the net is the whole signal
+    declared: tuple          # (left, right) of the signal
 
     def bits(self, lo, hi):
         if lo == 0 and hi == self.width - 1 and self.whole:
             return self.base
-        return _span(self.base, self.lo + lo, self.lo + hi)
+        return _span(self.base, self.lo + lo, self.lo + hi, self.declared)
 
 
 class Netlist:
@@ -88,10 +112,12 @@ class Netlist:
         self._names = defaultdict(list)          # bit -> [(signal, position)]
         self._signals = {}           # signal -> bits
         self._symbols = {}
+        self._ranges = {}            # signal -> (left, right)
 
         for name, n in data["netnames"].items():
             if not n.get("hide_name"):
                 self._signals[name] = n["bits"]
+                self._ranges[name] = _declared(n)
                 self._symbols[name] = symbols(name)
                 for i, b in enumerate(n["bits"]):
                     self._names[b].append((name, i))
@@ -110,7 +136,8 @@ class Netlist:
             self.boxes.append(self._box(name, cell, connections, outputs))
         for name, p in data["ports"].items():
             if p["direction"] == "output":
-                self.ports += [replace(q, dir="out") for q in self._inputs(name, p["bits"])]
+                self.ports += [replace(q, dir="out") for q in self._inputs(
+                    name, p["bits"], declared=self._ranges.get(name))]
             else:
                 self.ports.append(Pin(name, "inout" if p["direction"] == "inout" else "in",
                                       nets=self._keys(p["bits"])))
@@ -150,10 +177,10 @@ class Netlist:
         if not found:
             return None
         size, _, name, at = min(found, key=lambda f: f[:2])
-        return _Named(name, at, len(bits), size == len(bits))
+        return _Named(name, at, len(bits), size == len(bits), self._ranges[name])
 
     # ---- pins
-    def _inputs(self, pin, bits, low=False):
+    def _inputs(self, pin, bits, low=False, declared=None):
         """One Pin for each net, and each run of constant bits, that an input takes."""
         groups = {}                  # source -> bit positions
         last = run = None
@@ -172,7 +199,8 @@ class Netlist:
         for source, at in groups.items():
             name = pin
             if len(groups) > 1:
-                name = _span(pin, at[0], at[-1]) if at[-1] - at[0] == len(at) - 1 else pin + "[…]"
+                name = _span(pin, at[0], at[-1], declared) \
+                    if at[-1] - at[0] == len(at) - 1 else pin + "[…]"
             taken = [bits[i] for i in at]
             if isinstance(source, tuple):
                 text = _constant(taken) if source[0] == "constant" else self._open(taken)
@@ -243,7 +271,9 @@ class Netlist:
 
     def _box(self, name, cell, connections, outputs):
         kind, params = cell["type"], cell["parameters"]
-        pins = []
+        path = f"{self.module.path}.{name}"
+        target = None if kind.startswith("$") else self.module.design.find(path)
+        pins, ranges = [], _port_ranges(target)
         for pin, direction, bits, low in connections:
             if direction == "output":
                 keys = outputs[name, pin]
@@ -251,11 +281,9 @@ class Netlist:
             elif direction == "inout":
                 pins.append(Pin(pin, "inout", nets=self._keys(bits)))
             else:
-                pins += self._inputs(pin, bits, low)
+                pins += self._inputs(pin, bits, low, ranges.get(pin))
         where = self._where(cell["attributes"].get("src", ""))
-        path = f"{self.module.path}.{name}"
         if not kind.startswith("$"):             # an instance
-            target = self.module.design.find(path)
             if target is None:
                 return Box(name, "unresolved", name, kind, pins, where=where, paths=[path])
             return Box(name, "hier" if target.has_submodules() else "rtl", name, target.module,
