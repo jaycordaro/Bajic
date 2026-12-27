@@ -2,7 +2,7 @@
 """Browse a SystemVerilog codebase as block diagrams.
 
     python sv_viewer.py [folder, .sv/.v files or .f file lists] [-D NAME[=VALUE]] [-I DIR]
-                        [--lib FILE.lib]
+                        [--lib FILE.lib] [--waves FILE.vcd]
 """
 import argparse
 import html
@@ -13,9 +13,9 @@ from pathlib import Path
 
 from PyQt6.QtCore import QProcess, Qt
 from PyQt6.QtGui import QAction, QKeySequence
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QLabel,
-                             QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QToolBar,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog,
+                             QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog,
+                             QPushButton, QSplitter, QToolBar, QVBoxLayout, QWidget)
 
 import asm_link
 import estimate
@@ -24,6 +24,7 @@ import model
 import search
 import theme
 import tracing
+import waves
 import yosys_link
 from diagram import Diagram
 from estimate_view import EstimateView
@@ -32,6 +33,7 @@ from netlist import Netlist
 from source_index import SourceIndex
 from source_view import SourceView
 from trace_view import TraceView
+from wave_view import Row, WaveView
 
 
 @dataclass
@@ -58,6 +60,9 @@ class Window(QMainWindow):
         self.library = None              # liberty.Library for estimates; None is simple gates
         self._estimating = None          # the module for which Yosys is making one
         self._then = None                # what to show when Yosys is ready
+        self.dump = self.link = None     # waves.Dump, and the waves.Link of the design to it
+        self._scopes = {}                # path of a top module -> path in the dump, if chosen
+        self._noted = {}                 # (file, module path, line) -> [(name, waves.Signal)]
         self.report = ""
         self.colors = theme.colors(self.palette())
 
@@ -100,7 +105,22 @@ class Window(QMainWindow):
         for i, stretch in enumerate((0, 3, 2)):
             split.setStretchFactor(i, stretch)
         split.setSizes([260, 740, 460])
-        self.setCentralWidget(split)
+        self.waves = WaveView(self.colors)
+        self.waves.open_wanted.connect(self.choose_waves)
+        self.waves.reload_wanted.connect(lambda: self.open_waves(self.dump.path))
+        self.waves.scope_wanted.connect(self.choose_scope)
+        self.waves.close_wanted.connect(self.close_waves)
+        self.waves.canvas.chosen.connect(self.show_row)
+        self.waves.moved.connect(self._show_values)
+        self.source.editor.note = self._note
+        self.diagram.value_size = self._value_size
+        self.diagram.waves_menu = self._waves_menu
+        whole = QSplitter(Qt.Orientation.Vertical)
+        whole.addWidget(split)
+        whole.addWidget(self.waves)
+        whole.setStretchFactor(0, 1)
+        whole.setSizes([560, 300])
+        self.setCentralWidget(whole)
 
         self.diagram.box_clicked.connect(self.click)
         self.diagram.source_wanted.connect(self.show_source)
@@ -161,6 +181,8 @@ class Window(QMainWindow):
                                  "Ctrl+B", tip="Show or hide the hierarchy and search")
         action("Find", self.nav.focus_search, "Ctrl+P", "Ctrl+Shift+F",
                tip="Find a module, instance or signal")
+        action("Waves", self.toggle_waves, "Ctrl+Shift+W",
+               tip="Show or hide the signals recorded by a simulation")
         bar.addSeparator()
         action("Fit", self.diagram.fit, "Ctrl+0", tip="Fit the diagram in the window")
         action("Zoom in", lambda: self.diagram.zoom(1.25), "Ctrl+=", "Ctrl++", tip="Zoom in")
@@ -213,6 +235,13 @@ class Window(QMainWindow):
         self.here = here
         self.history = [(m and design.find(m.path), None) for m, s in self.history if s is None]
         self.source.clear()
+        if self.dump:
+            try:                                 # it may come from a new simulation
+                changed = waves.stamp(self.dump.path) != self.dump.stamp
+            except OSError:                      # gone: keep what was read
+                changed = False
+            if changed:
+                self.dump = self._load_waves(self.dump.path) or self.dump
         self._use(design)
         if shown and here and here.path == shown.module.path:
             if not here.has_submodules():        # its block diagram says nothing
@@ -241,6 +270,7 @@ class Window(QMainWindow):
         self.nav.show_design(design)
         self.traces.clear()              # their rows refer to the old design
         self.estimate_view.clear()
+        self._link()
         count, self.report = design.problems()
         self.problems.setText(f"{count} problem{'s' * (count != 1)} in the source")
         self.problems.setVisible(count > 0)
@@ -447,6 +477,8 @@ class Window(QMainWindow):
             if paths and not name.module.symbol.isInterface:
                 menu.addAction(f"Show the logic around {name.text}",
                                lambda: self.show_schematic(name.module, name.text, paths))
+            if paths:
+                self._waves_menu(menu, name.text, name.symbols)
 
     # ---- schematics
     def show_schematic(self, module, around="", paths=(), remember=True):
@@ -603,6 +635,184 @@ class Window(QMainWindow):
             self.source.show_file(*end.where, html.escape(title), end.module)
         self.info.setText(f"<b>{html.escape(end.name)}</b>: {html.escape(end.kind)}")
 
+    # ---- waves
+    def toggle_waves(self):
+        if self.dump is None:
+            self.choose_waves()
+        else:
+            self.waves.setVisible(self.waves.isHidden())
+
+    def choose_waves(self):
+        start = str(Path(self.dump.path).parent) if self.dump else ""
+        path, _ = QFileDialog.getOpenFileName(self, "Open what a simulation recorded", start,
+                                              "Value change dump (*.vcd);;All files (*)")
+        if path:
+            self.open_waves(path)
+
+    def open_waves(self, path):
+        dump = self._load_waves(path)
+        if dump is None:
+            return False
+        if self.dump is None or Path(path) != Path(self.dump.path):
+            self._scopes = {}
+        self.dump = dump
+        self._link()
+        if self.design and not self.waves.rows:         # something to begin with
+            module = self.here or next(
+                (t for t in self.design.tops if self.link.scopes[t.path]), None)
+            if module:
+                self._add_waves(self._ports(module), quiet=True)
+        self.waves.show()
+        self.draw()                              # with room for the values
+        return True
+
+    def _load_waves(self, path):
+        dialog = QProgressDialog(f"Reading {Path(path).name}", "Cancel", 0, 100, self)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(500)
+
+        def progress(part):
+            dialog.setValue(min(int(part * 100), 99))
+            return not dialog.wasCanceled()
+        try:
+            return waves.load(path, progress)
+        except ValueError as e:
+            error = str(e)
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+        QMessageBox.warning(self, "Cannot show the waves", error)
+        return None
+
+    def close_waves(self):
+        self.dump = None
+        self.waves.rows.clear()
+        self._link()
+        self.waves.hide()
+        self.draw()
+
+    def _link(self):
+        """Connect the design and the dump, after a change of either."""
+        self._noted = {}
+        self.link = waves.Link(self.dump, self.design, self._scopes) \
+            if self.dump and self.design else None
+        for row in self.waves.rows:
+            row.signal = row.numbers = None
+            module = self._parent_of(row.base) if self.link else None
+            for s in self.index.signals(module, row.base[len(module.path) + 1:]) if module else []:
+                row.signal = next((x for x in self.link.signals(s) if x.path == row.path), None)
+                if row.signal:
+                    row.signal.radix = row.radix
+        self.waves.show_dump(self.dump, self._waves_note())
+
+    def _waves_note(self):
+        if self.link is None:
+            return ""
+        lost = [top for top, scope in self.link.scopes.items() if scope is None]
+        if lost and len(lost) == len(self.link.scopes):
+            return f"{lost[0]} was not found in this file. Its menu can set the place"
+        text = ", ".join(f"{top} is {s.path}" for top, s in self.link.scopes.items()
+                         if s and s.path != top)
+        try:
+            newest = max(Path(f).stat().st_mtime_ns for f in self.design.files)
+        except OSError:
+            newest = 0
+        if newest > self.dump.stamp[0]:
+            text += "; " * bool(text) + "the source is newer than this file"
+        return text
+
+    def choose_scope(self):
+        """Ask which scope of the dump is the design."""
+        top = self.here
+        while top and self._parent(top):
+            top = self._parent(top)
+        top = top or self.design.tops[0]
+        paths = [s.path for s in self.dump.root.walk() if s.name]
+        now = self.link.scopes[top.path]
+        path, ok = QInputDialog.getItem(self, "Place of the design",
+                                        f"{top.path} is this scope of the file:", paths,
+                                        paths.index(now.path) if now else 0, False)
+        if ok:
+            self._scopes[top.path] = path
+            self._link()
+            self.draw()
+
+    def _ports(self, module):
+        """The symbols behind the ports of a module."""
+        found = []
+        for p in module.symbol.body.portList:
+            if p.kind == model.K.InterfacePort:
+                found.append((p.connection or (None, None))[0])
+            elif p.kind == model.K.Port:
+                found.append(p.internalSymbol)
+        return [s for s in found if s is not None]
+
+    def _waves_menu(self, menu, name, symbols, box=None):
+        if self.link:
+            menu.addAction(f"Add {name} to the waves",
+                           lambda: self._add_waves(self._ports(box.target) if box else symbols))
+
+    def _add_waves(self, symbols, quiet=False):
+        rows = [Row(x.path, x, s.hierarchicalPath) for s in symbols for x in self.link.signals(s)]
+        self.waves.add(rows)
+        if not rows and not quiet:
+            self.info.setText(f"Not recorded in {html.escape(Path(self.dump.path).name)}")
+
+    def show_row(self, row):
+        """Show a signal of the waves in the diagram, and its declaration."""
+        module = self._parent_of(row.base)
+        if module is None:
+            self.info.setText(f"{html.escape(row.path)} is not in the design")
+            return
+        drawn = self._reveal(module, [row.path, row.base])
+        for s in self.index.signals(module, row.base[len(module.path) + 1:])[:1]:
+            self.source.show_file(*self.design.locate(s.location), html.escape(module.module), module)
+        self.info.setText(f"<b>{html.escape(row.path)}</b>"
+                          + ("" if drawn else ": not drawn as a wire in this diagram"))
+
+    def _net_signal(self, net):
+        """The waves.Signal of a net that stands for exactly one whole signal, or None."""
+        if self.link is None or len(net.symbols) != 1:
+            return None
+        symbol = net.symbols[0]
+        if self.schematic and f"{self.here.path}.{net.name}" != symbol.hierarchicalPath:
+            return None                          # some bits of it
+        return self.link.signal(symbol)
+
+    def _value_size(self, net):
+        signal = self._net_signal(net)
+        return 2 * signal.longest() + 1 if signal else 0
+
+    def _show_values(self):
+        """Write the values at the cursor into the diagram and the source."""
+        on = self.link is not None and self.waves.annotate.isChecked()
+
+        def value(net):
+            signal = self._net_signal(net) if on else None
+            return signal.text(self.waves.cursor) if signal else ""
+        self.diagram.show_values(value)
+        self.source.editor.viewport().update()
+
+    def _note(self, line):
+        """The values of the signals in a line of the source."""
+        if self.link is None or not self.waves.annotate.isChecked() or self.source.module is None:
+            return ""
+        key = self.source.file, self.source.module.path, line
+        if key not in self._noted:
+            found = {}
+            for word in self.source.words(line):
+                name = self._name(word)
+                if name is None or len(name.symbols) != 1 or name.declared is None \
+                        or name.declared.kind == model.K.Field \
+                        or name.symbols[0].parentScope.isProceduralContext:
+                    continue
+                signal = self.link.signal(name.symbols[0])
+                if signal:
+                    found.setdefault(word.text, signal)
+            self._noted[key] = list(found.items())
+        return "  ".join(f"{text}={value}" for text, signal in self._noted[key]
+                         if (value := signal.text(self.waves.cursor)))
+
     def closeEvent(self, event):
         self.compiler.cancel()
         super().closeEvent(event)
@@ -662,6 +872,7 @@ class Window(QMainWindow):
             else:
                 contents = model.tops_contents(self.design)
             self.diagram.show_contents(contents, self.clocks.isChecked())
+            self._show_values()
         finally:
             QApplication.restoreOverrideCursor()
         self.info.setText(text)
@@ -707,6 +918,7 @@ def main():
     p.add_argument("-I", dest="incdirs", action="append", default=[], metavar="DIR")
     p.add_argument("--lib", dest="library", action="append", default=[], metavar="FILE",
                    help="a cell library (.lib) for the area in the estimates")
+    p.add_argument("--waves", metavar="FILE", help="a VCD file recorded by a simulation")
     args = p.parse_args()
     app = QApplication(sys.argv[:1])
     window = Window(args.defines, args.incdirs)
@@ -715,6 +927,8 @@ def main():
         window.use_library(args.library)
     if args.paths:
         window.open(args.paths)
+    if args.waves:
+        window.open_waves(args.waves)
     code = app.exec()
     # Leave without tearing down slang's object graph, which prints pages of leak warnings.
     sys.stdout.flush()

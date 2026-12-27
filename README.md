@@ -5,6 +5,7 @@ Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals ar
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
     .venv/bin/python sv_viewer.py examples/soc          # a folder
     .venv/bin/python sv_viewer.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
+    .venv/bin/python sv_viewer.py rtl --waves sim.vcd   # with what a simulation recorded
 
 ## Usage
 ![Project Screenshot](images/ex_top.png)
@@ -27,6 +28,8 @@ have somewhere to go.
 - With Yosys installed, right-click a box and choose "Show schematic" for the registers, muxes and
   operators inside, or a signal and "Show the logic around" it. See below.
 - With Yosys, "Show estimates" on a box tells how large and how deep the module is. See below.
+- Open the VCD file of a simulation with "Waves" to see signals over time, and their values beside the
+  wires and the code. See below.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
   "View as ASM + datapath" to open its state machine as a chart. See below.
 - Drag to pan; pinch or Cmd+scroll to zoom; Cmd+0 fits the diagram.
@@ -132,6 +135,30 @@ of each there are, and the depth in cells.
   needs stronger cells, buffers and a clock tree. Large memories are not included.
 - A register or latch type that the library lacks gets a typical size, and the panel says so.
 
+## Waves
+
+"Waves" in the toolbar (Cmd+Shift+W), or `--waves sim.vcd` when starting, opens a VCD file that a simulation
+recorded with `$dumpfile` and `$dumpvars`. The panel at the bottom shows signals over time. The diagram and
+the source show the values at its cursor.
+
+- Right-click a wire, a pin, a port or a name in the source and choose "Add … to the waves"; on a box this
+  adds its ports. An interface or an array adds each of its signals, an array at most 64.
+- Click in the waves to set the cursor; it snaps to a change close by. Shift+click sets a marker, and the
+  panel shows the time between them. The left and right arrow keys go to the previous and next change of the
+  selected signal.
+- `0→1` means that the signal changes at the cursor: the value before and after it. At a clock edge, the
+  values before it are what the registers read.
+- Pinch or Cmd+scroll to zoom, F to see everything. Drag a name to move it, Backspace removes it, a
+  double-click shows the signal in the diagram and source.
+- Right-click a signal for hexadecimal, decimal or binary, or to draw it as a curve. Enums show their names.
+- The design is found below the testbench by its signal names. The panel says where: "soc_top is tb.dut". If
+  that is wrong, set it in the panel's menu.
+- Cmd+R reads the source again, and the VCD file if it has changed. The panel says when the source is newer.
+- A wire that stands for several instances, or for some bits of a signal, shows no value.
+- Only VCD is read. Convert FST with `fst2vcd` from GTKWave; FSDB, WLF and other formats belong to their
+  simulators. The whole file is kept in memory, about 6 times its size: record less of a long simulation.
+- Changes within one time step are not kept; the last value counts.
+
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -166,6 +193,7 @@ plane tab from RTL.
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
+- `waves.py` reads VCD files and finds the design in them, and `wave_view.py` is their panel
 - `liberty.py` reads cell libraries for the estimates
 
 Tests: `python -m pytest tests` (needs pytest).

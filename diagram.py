@@ -10,6 +10,7 @@ from layout import HEAD, ROW, Node, layout
 from tracing import DRIVERS, LOADS, port_symbol
 
 PAD = 9
+VALUE = 24                   # most characters of a value beside a wire
 
 
 def _font(size, bold=False):
@@ -154,10 +155,11 @@ class PortItem(QGraphicsItem):
 
 
 class WireItem(QGraphicsItem):
-    def __init__(self, net, wire, ends, colors, fonts, label):
+    def __init__(self, net, wire, ends, colors, fonts, label, room=0):
         super().__init__()
         self.net, self.wire, self.colors, self.fonts = net, wire, colors, fonts
         self.ends, self.label = ends, label
+        self.value = ""                           # of the signal at the cursor of the waves
         self.lit = self.hover = False
         self.path = QPainterPath()
         for x1, y1, x2, y2 in wire.lines:
@@ -165,7 +167,7 @@ class WireItem(QGraphicsItem):
             self.path.lineTo(x2, y2)
         self.rect = self.path.boundingRect().adjusted(-8, -16, 8, 8)
         for x, _ in wire.labels:
-            self.rect.setRight(max(self.rect.right(), x + 12 + fonts.width["net"](label)))
+            self.rect.setRight(max(self.rect.right(), x + 12 + fonts.width["net"](label) + room))
         stroker = QPainterPathStroker()
         stroker.setWidth(7)
         self.hit = stroker.createStroke(self.path)
@@ -220,6 +222,11 @@ class WireItem(QGraphicsItem):
         p.setFont(self.fonts.net)
         for x, y in self.wire.labels:
             p.drawText(QPointF(x + 8, y - 3), self.label)
+        if self.value:
+            p.setPen(self.colors["value"])
+            for x, y in self.wire.labels:
+                p.drawText(QPointF(x + 8 + self.fonts.width["net"](self.label + " "), y - 3),
+                           self.value)
 
 
 class Diagram(QGraphicsView):
@@ -245,6 +252,8 @@ class Diagram(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         self.boxes, self.wires, self.nets = [], [], {}
         self.can_show_asm = lambda: False         # set by the window
+        self.value_size = lambda net: 0           # characters to keep free for its value
+        self.waves_menu = lambda menu, name, symbols, box: None     # adds "Add to the waves"
         self._press = None
         self._fitted = True
 
@@ -295,12 +304,15 @@ class Diagram(QGraphicsView):
             n = nets[key]
             return _short(n.name, 28) + (f" {n.width}" if n.width.startswith("[") else "")
 
-        wires = layout(nodes, lambda k: fonts.width["net"](label(k)) + 10)
+        room = {k: fonts.width["net"]("0" * (n + 1)) for k, net in nets.items()
+                if (n := min(self.value_size(net), VALUE))}
+        wires = layout(nodes, lambda k: fonts.width["net"](label(k)) + 10 + room.get(k, 0))
 
         scene = QGraphicsScene(self)
         self.boxes, self.wires = [], []
         for key, wire in wires.items():
-            item = WireItem(nets[key], wire, ends[key], self.colors, fonts, label(key))
+            item = WireItem(nets[key], wire, ends[key], self.colors, fonts, label(key),
+                            room.get(key, 0))
             scene.addItem(item)
             self.wires.append(item)
         for thing, node in items:
@@ -318,6 +330,14 @@ class Diagram(QGraphicsView):
         r = scene.itemsBoundingRect()
         scene.setSceneRect(r.adjusted(-40, -40, 40, 40))
         self.fit()
+
+    def show_values(self, value_of):
+        """Write the value of each net, `value_of(net)`, beside its name."""
+        for w in self.wires:
+            value = value_of(w.net)
+            if value != w.value:
+                w.value = _short(value, VALUE)
+                w.update()
 
     # ---- selection
     def select(self, box_id):
@@ -448,6 +468,7 @@ class Diagram(QGraphicsView):
             for text, direction in (("Trace drivers of ", DRIVERS), ("Trace loads of ", LOADS)):
                 menu.addAction(text + shown, lambda d=direction:
                                self.trace_wanted.emit(name, symbols, d))
+            self.waves_menu(menu, shown, symbols, None)
         return menu
 
     def _logic_menu(self, menu, keys):
@@ -472,6 +493,8 @@ class Diagram(QGraphicsView):
             menu.addAction("Show RTL", lambda: self.source_wanted.emit(box))
             menu.addAction("Show schematic", lambda: self.schematic_wanted.emit(box))
             menu.addAction("Show estimates", lambda: self.estimate_wanted.emit(box))
+            if box.kind != "logic" and box.count == 1:
+                self.waves_menu(menu, f"the ports of {box.name}", None, box)
         if box.where:
             cell = box.kind in ("reg", "gate")
             menu.addAction("Show its code" if cell else "Show where it is instantiated",

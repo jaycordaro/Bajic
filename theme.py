@@ -7,14 +7,16 @@ _LIGHT = dict(
     hier="#dbe9ff", hier_edge="#3b6fc4", rtl="#dff3e4", rtl_edge="#2f8a50",
     logic="#fff4d6", logic_edge="#b98900", unresolved="#f1f1f1", unresolved_edge="#9aa0aa",
     keyword="#8b2fb0", number="#b45309", string="#17803d", comment="#7a8494",
-    directive="#0f6e84", editor="#ffffff", band="#fff1c9")
+    directive="#0f6e84", editor="#ffffff", band="#fff1c9",
+    wave="#2f8a50", bad="#c92a2a", bad_fill="#fbe3e3", value="#1f5fbf")
 _DARK = dict(
     canvas="#16181d", text="#e6e9ef", dim="#98a2b3", port="#2a2f3a",
     wire="#8592a8", clock="#4b5465", hot="#ff9248",
     hier="#1d3252", hier_edge="#6d9eeb", rtl="#1b3a27", rtl_edge="#5dbb7d",
     logic="#3d3415", logic_edge="#d9ac2b", unresolved="#26282d", unresolved_edge="#7d838d",
     keyword="#d19af0", number="#f0b072", string="#86d39c", comment="#7f8a9b",
-    directive="#6cc7dc", editor="#1b1d23", band="#40381c")
+    directive="#6cc7dc", editor="#1b1d23", band="#40381c",
+    wave="#5dbb7d", bad="#ff7b72", bad_fill="#4a2326", value="#8ab8ff")
 
 
 for _c in (_LIGHT, _DARK):        # the parts of a schematic
