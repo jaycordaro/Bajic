@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from PyQt6.QtCore import QRect, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (QFont, QFontDatabase, QKeySequence, QPainter, QShortcut,
                          QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextFormat)
 from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QTextEdit,
@@ -110,6 +110,7 @@ class _Editor(QPlainTextEdit):
         self.setStyleSheet(f"QPlainTextEdit {{ background: {colors['editor'].name()};"
                            f" color: {colors['text'].name()}; border: none; }}")
         self.numbers = _Numbers(self)
+        self.note = lambda line: ""             # text to show behind a line
         self.blockCountChanged.connect(self._resize_margin)
         self.updateRequest.connect(self._scrolled)
         self._resize_margin()
@@ -144,6 +145,25 @@ class _Editor(QPlainTextEdit):
             if word:
                 self.word_clicked.emit(
                     word, bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier))
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self.viewport())
+        p.setPen(self.colors["value"])
+        p.setFont(self.font())
+        block = self.firstVisibleBlock()
+        while block.isValid():
+            box = self.blockBoundingGeometry(block).translated(self.contentOffset())
+            if box.top() > event.rect().bottom():
+                break
+            # Not in a comment that began on an earlier line.
+            inside = block.previous().isValid() and block.previous().userState() == 1
+            note = "" if inside else self.note(block.blockNumber() + 1)
+            if note:
+                line = block.layout().lineAt(0)
+                p.drawText(QPointF(box.left() + line.naturalTextRect().right() + 24,
+                                   box.top() + line.y() + line.ascent()), note)
+            block = block.next()
 
     def number_width(self):
         digits = max(3, len(str(self.blockCount())))
@@ -222,14 +242,13 @@ class SourceView(QWidget):
         menu = self.editor.createStandardContextMenu(pos)
         word = self.editor.word_at(pos)
         if word and self.file:
-            own = QMenu()
-            self.fill_menu(own, word)
-            first = menu.actions()[0]
-            for a in own.actions():
-                a.setParent(menu)
-                menu.insertAction(first, a)
-            if own.actions():
-                menu.insertSeparator(first)
+            standard = menu.actions()
+            self.fill_menu(menu, word)
+            own = menu.actions()[len(standard):]
+            for a in own:                        # move them to the top
+                menu.insertAction(standard[0], a)
+            if own:
+                menu.insertSeparator(standard[0])
         return menu
 
     def mark_word(self, word):
@@ -268,6 +287,18 @@ class SourceView(QWidget):
         mark.format.setBackground(self.colors["band"])
         mark.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
         self.editor.setExtraSelections([mark])
+
+    def words(self, line):
+        """The Words of a line, each once."""
+        text, seen = self.editor.document().findBlockByNumber(line - 1).text(), {}
+        for m in _TOKENS.finditer(text):
+            if m.lastgroup == "comment":
+                break
+            if m.lastgroup is None and m.group()[0] not in "0123456789":
+                before = text[:m.start()]
+                seen.setdefault(m.group(), Word(m.group(), line, len(before.encode()) + 1,
+                                                before.rstrip().endswith("."), 0))
+        return list(seen.values())
 
     def _focus_find(self):
         self.find.setFocus()
