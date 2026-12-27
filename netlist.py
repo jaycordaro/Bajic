@@ -12,13 +12,12 @@ No Qt in here.
 """
 import re
 from collections import defaultdict, deque
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 from model import Box, Contents, K, Net, Pin
 
 MAX_CELLS = 300              # drawn at once; more than this is unreadable
 MAX_AROUND = 120             # cells around one signal
-MAX_HINT = 28                # characters that say what a wire without a name is
 
 _REGISTER = re.compile(r"\$(_.*)?(\w*ff\w*|\w*latch\w*|sr)$", re.I)
 _CLOCKING = {"CLK", "ARST", "CLR", "SET", "ALOAD", "clk"}      # not followed when looking for logic
@@ -43,71 +42,6 @@ _CELLS = {
     "mux": ("mux", "S ? B : A"), "pmux": ("case", "part of B for the bit set in S, else A"),
     "bmux": ("[ ]", "select from A at S"), "tribuf": ("tri", "tri-state"),
 }
-
-
-@dataclass
-class Symbol:
-    """How a cell is drawn: see gates.py."""
-    shape: str               # and, or, xor, not, buf, mux, adder or op (a circle)
-    inverted: bool = False
-    text: str = ""           # written in the symbol
-    operands: str = "AB"
-    fixed: bool = False      # A has to stay above B
-    named: bool = False      # write the names of the pins
-    select: str = ""         # the pin that enters from below
-    inside: dict = field(default_factory=dict)   # {pin: text at the inner side}
-
-    def below(self, pin):
-        return bool(self.select) and pin.split(" ")[0].split("[")[0] == self.select
-
-    def rank(self, pin):
-        """Pins are sorted by this first, and then to avoid crossings."""
-        return 9 if self.below(pin) else self.operands.find(pin[0]) if self.fixed else 0
-
-
-def _symbol(kind, connections, pins):
-    """The Symbol of a Yosys cell, or None."""
-    wide = any(len(connections.get(p, ())) > 1 for p in "AB")
-    # Whether one line stands for several inputs of a gate.
-    bus = len(connections.get("A", ())) > sum(p.name[0] == "A" for p in pins)
-    gate = {"and": "and", "or": "or", "xor": "xor", "xnor": "xor"}
-    if kind in gate:
-        return Symbol(gate[kind], kind == "xnor")
-    if kind.startswith("reduce_"):
-        what = kind[7:]
-        shape = "or" if what == "bool" else gate[what]
-        text = {"and": "all", "or": "any"}.get(shape, "") if bus else ""
-        return Symbol(shape, what == "xnor", text, "A")
-    if kind in ("logic_and", "logic_or"):
-        text = {"logic_and": "&&", "logic_or": "||"}[kind]
-        return Symbol(kind[6:], text=text if wide else "")
-    if kind == "logic_not" and wide:
-        return Symbol("or", True, "any", "A")    # no bit is set
-    if kind in ("not", "logic_not"):
-        return Symbol("not", True, operands="A")
-    if kind == "pos":
-        return Symbol("buf", operands="A")
-    if kind == "tribuf":
-        return Symbol("buf", operands="A", select="EN")
-    if kind in ("eq", "eqx", "ne", "nex"):       # one xnor or xor for each pair of bits
-        return Symbol("xor", kind[0] == "e", _CELLS[kind][0] if wide else "")
-    if kind == "mux":
-        return Symbol("mux", fixed=True, select="S", inside={"A": "0", "B": "1"})
-    if kind == "pmux":
-        return Symbol("mux", fixed=True, named=True, select="S")
-    if kind == "bmux":
-        return Symbol("mux", operands="A", select="S")
-    if kind == "shiftx":
-        return Symbol("mux", operands="A", select="B")
-    if kind in ("add", "sub"):
-        return Symbol("adder", text=_CELLS[kind][0], fixed=kind == "sub", named=kind == "sub")
-    if kind == "neg":
-        return Symbol("op", text="−", operands="A")
-    if kind in ("mul", "div", "mod", "divfloor", "modfloor", "pow", "lt", "le", "gt", "ge", "shl",
-                "shr", "sshl", "sshr", "shift"):
-        ordered = kind != "mul"
-        return Symbol("op", text=_CELLS[kind][0], fixed=ordered, named=ordered)
-    return None
 
 
 def _number(text):
@@ -179,7 +113,6 @@ class Netlist:
         self._signals = {}           # signal -> bits
         self._symbols = {}
         self._ranges = {}            # signal -> (left, right)
-        self._cells = data["cells"]
 
         for name, n in data["netnames"].items():
             if not n.get("hide_name"):
@@ -373,141 +306,12 @@ class Netlist:
         title, words = _CELLS.get(kind[1:], (kind[1:], "Yosys cell"))
         if kind == "$logic_not" and len(cell["connections"]["A"]) > 1:
             title, words = "= 0", "no bit set"
-        return Box(name, "gate", title, words, pins, where=where,
-                   symbol=_symbol(kind[1:], cell["connections"], pins))
+        return Box(name, "gate", title, words, pins, where=where)
 
     def _where(self, src):
         """(file, line) from Yosys's file:line.column-line.column|..."""
         m = re.match(r"(.*?):(\d+)\.\d+", src.split("|")[0])
         return (self.locate(m[1]), int(m[2])) if m else None
-
-    # ---- what a wire without a name is
-    def _describe(self, nets):
-        """Set the hint of each net."""
-        for key, net in nets.items():
-            if not net.hint:
-                net.hint = net.name or self._computed(key)
-        return nets
-
-    def _computed(self, key):
-        """What drives a net without a name, as short code: `state == 2'h2`."""
-        name, _, pin = key.rpartition(".")
-        cell = self._cells.get(name)
-        if not cell:
-            return key.removeprefix("port ")
-        kind = cell["type"]
-        if not kind.startswith("$"):
-            return f"{name}.{pin}"
-        if kind == "$mem_v2":
-            return cell["parameters"]["MEMID"].lstrip("\\") + " " + pin
-        for depth in (2, 1, 0):                  # as much as there is room for
-            text = self._expression(cell, depth)
-            if re.search(r"[A-Za-z_]\w*", re.sub(r"\d*'\w+|\bx\b|\bcase\b", "", text)) \
-                    and len(text) <= MAX_HINT:
-                return text
-        kind = kind[1:]
-        title, words = _CELLS.get(kind, (kind, kind))
-        if _REGISTER.match("$" + kind):
-            words = "register"
-        elif "mux" in kind:
-            words = title if title != "[ ]" else "select"
-        elif kind.startswith("logic_"):
-            words = kind[6:]
-        where = self._where(cell["attributes"].get("src", ""))
-        return words + (f", line {where[1]}" if where else "")
-
-    def _expression(self, cell, depth):
-        """The result of a cell as code. Below `depth` more cells, an operand is "…"."""
-        kind, wires = cell["type"][1:], cell["connections"]
-
-        def of(pin):
-            text = self._operand(wires[pin], depth)
-            return f"({text})" if " " in text and text[0] != "{" else text
-        a = wires.get("A", ())
-        if kind in ("mux", "tribuf"):
-            return f"{of('S')} ? {of('B')} : {of('A')}" if kind == "mux" else of("A")
-        if kind == "pmux":                       # of a case, if the select bits compare one signal
-            first = self._cells.get(self._driver.get(wires["S"][0], "").rsplit(".", 1)[0])
-            if first and first["type"] in ("$eq", "$logic_not"):
-                return f"case {self._operand(first['connections']['A'], depth)}"
-            return "case …"
-        if kind in ("bmux", "shiftx"):
-            return f"{of('A')}[{self._operand(wires['S' if kind == 'bmux' else 'B'], depth)}]"
-        if kind.startswith("reduce_") or kind == "logic_not" and len(a) > 1:
-            what = kind.removeprefix("reduce_")
-            sign = {"and": "&", "or": "|", "bool": "|", "xor": "^", "xnor": "^", "logic_not": "|"}[what]
-            one = len(set(self._driver.get(b) for b in a)) == 1 or self._whole(a)
-            if one and what in ("bool", "logic_not"):
-                return f"{of('A')} {'!=' if what == 'bool' else '=='} 0"
-            if one:
-                text = sign + of("A")
-            else:                                # separate wires into one gate
-                text = f" {sign} ".join(self._run(run, depth, True) for run in self._runs(a))
-            return text if what not in ("xnor", "logic_not") else \
-                f"~{text}" if one else f"!({text})"
-        sign = _CELLS.get(kind, ("",))[0].replace("−", "-").replace("×", "*")
-        if kind in ("not", "logic_not", "neg"):
-            return sign + of("A")
-        if kind == "pos":
-            return of("A")
-        if sign and "B" in wires:
-            return f"{of('A')} {sign} {of('B')}"
-        return "…"
-
-    def _whole(self, bits):
-        """The name of the signal that has these bits side by side, or ""."""
-        if not bits or not all(isinstance(b, int) for b in bits):
-            return ""
-        named = self._name(list(bits))
-        return named.bits(0, len(bits) - 1) if named else ""
-
-    def _runs(self, bits):
-        """Bits next to each other from the same output, or all constant."""
-        runs = []
-        for b in bits:
-            source = self._driver.get(b)
-            if runs and runs[-1][0] == source:
-                runs[-1][1].append(b)
-            else:
-                runs.append((source, [b]))
-        return [bits for _, bits in runs]
-
-    def _operand(self, bits, depth):
-        whole = self._whole(bits)
-        if whole:
-            return whole
-        runs = self._runs(bits)
-        if not runs:
-            return "…"
-        while len(runs) > 1 and set(runs[-1]) == {"0"}:      # only makes it wider
-            runs.pop()
-        if len(runs) > 3:
-            return "{…}"
-        parts = [self._run(run, depth, len(runs) > 1) for run in reversed(runs)]
-        return parts[0] if len(parts) == 1 else "{" + ", ".join(parts) + "}"
-
-    def _run(self, bits, depth, inside):
-        """The text of one run; `inside` something else that needs parentheses around it."""
-        whole = self._whole(bits)
-        if whole:
-            return whole
-        key = self._driver.get(bits[0])
-        if key is None:
-            return _constant(bits) if isinstance(bits[0], str) else self._open(bits)
-        part = self._part(key, bits)
-        if self._named[key]:
-            return part or self.nets[key].name
-        name, pin = key.rsplit(".", 1)
-        cell = self._cells.get(name)
-        if not cell or not cell["type"].startswith("$"):
-            text = f"{name}.{pin}" if cell else self.nets[key].name
-        elif depth and cell["type"] != "$mem_v2" and not _REGISTER.match(cell["type"]):
-            text = self._expression(cell, depth - 1)
-        else:
-            text = "…"
-        if part.startswith("[") and text != "…":
-            return (f"({text})" if " " in text else text) + part
-        return f"({text})" if inside and " " in text else text
 
     # ---- what to draw
     def contents(self):
@@ -515,7 +319,7 @@ class Netlist:
             return Contents([], [], {}, f"This schematic has {len(self.boxes)} cells, too many to "
                             "read in one drawing.\n\nRight-click a signal in the source and choose "
                             "“Show the logic around” it.")
-        return Contents(self.boxes, self.ports, self._describe(self.nets))
+        return Contents(self.boxes, self.ports, self.nets)
 
     def find(self, paths):
         """(net keys, boxes) of the signals and memories at some hierarchical paths."""
@@ -573,8 +377,7 @@ class Netlist:
         drawn |= set(start)
         order = [self._cut(b, drawn) for b in self.boxes if b.id in shown]
         ports = [replace(p, nets=[k for k in p.nets if k in drawn]) for p in ports]
-        nets = self._describe({k: n for k, n in self.nets.items() if k in drawn})
-        return Contents(order, ports, nets), complete
+        return Contents(order, ports, {k: n for k, n in self.nets.items() if k in drawn}), complete
 
     def _cut(self, box, drawn):
         """The box with only the drawn nets; the names of the others are written on its pins."""
@@ -586,7 +389,7 @@ class Netlist:
             elif nets:
                 pins.append(replace(p, nets=nets))
             elif box.kind in ("reg", "gate"):
-                name = self.nets[p.nets[0]].name or self._computed(p.nets[0])
+                name = self.nets[p.nets[0]].name or "…"
                 pins.append(replace(p, nets=[], name=p.name if " = " in p.name
                                     else f"{p.name} = {name}",
                                     text=name))

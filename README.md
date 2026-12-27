@@ -5,7 +5,6 @@ Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals ar
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
     .venv/bin/python sv_viewer.py examples/soc          # a folder
     .venv/bin/python sv_viewer.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
-    .venv/bin/python sv_viewer.py rtl --waves sim.vcd   # with what a simulation recorded
 
 ## Usage
 ![Project Screenshot](images/ex_top.png)
@@ -28,8 +27,6 @@ have somewhere to go.
 - With Yosys installed, right-click a box and choose "Show schematic" for the registers, muxes and
   operators inside, or a signal and "Show the logic around" it. See below.
 - With Yosys, "Show estimates" on a box tells how large and how deep the module is. See below.
-- Open the VCD file of a simulation with "Waves" to see signals over time, and their values beside the
-  wires and the code. See below.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
   "View as ASM + datapath" to open its state machine as a chart. See below.
 - Drag to pan; pinch or Cmd+scroll to zoom; Cmd+0 fits the diagram.
@@ -54,9 +51,8 @@ Cmd+P goes to the search box. Return opens the first result, the arrow keys reac
 ## Trace drivers and loads
 
 A trace follows the signal through ports, up and down the hierarchy, to the code that assigns it
-(drivers) or reads it (loads). The places are listed in the Trace tab at the bottom. Click one to see
-its line, with the signal highlighted in the diagram it belongs to. A single result opens at once; Back
-returns. Earlier traces stay in the list; click the signal itself for its declaration.
+(drivers) or reads it (loads). The places are listed below the source. Click one to see its line, with
+the signal highlighted in the diagram it belongs to. A single result opens at once; Back returns.
 
 - Tracing a pin follows only the bits connected to it: a pin on `sync[4]` leads to the driver of bit 4.
   Tracing a wire covers the whole signal.
@@ -66,16 +62,6 @@ returns. Earlier traces stay in the list; click the signal itself for its declar
 - An index that is not constant counts as the whole signal.
 - Assignments by hierarchical reference from another module (`u_x.sig = 1`) are not found.
 - A list ends after about 2000 places.
-
-## Trace list and console
-
-The panel at the bottom has three tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
-
-- "Trace" keeps the last 200 traces, each with the places it found. With an active driver it also shows
-  the value and the time. Cmd+R looks up where the lines are now; those that are gone turn grey.
-- "Console" logs, with the time, what was opened and shown, every trace with its results, what Yosys did,
-  and all messages and errors. Select text to copy it.
-- "Waves" shows what a simulation recorded. See below.
 
 ## From the source to the diagram
 
@@ -96,16 +82,8 @@ viewer's environment or in a `.venv` beside `sv_viewer.py`, or a `yosys` on the 
 "Show schematic" compiles the module as it is used in the design, with its parameters. Registers and
 memories are green, operators yellow. Click one to see its code.
 
-- Cells are drawn with the usual symbols: gates, muxes, adders, buffers. `==` is an XNOR and `!=` an XOR,
-  with the operator written inside if they compare several bits. Other operators are circles. "all" or "any"
-  in a gate means that its one input line is a bus, all or any bits of which count.
-- In a mux, 0 and 1 show which input the select, from below, chooses. A triangle marks a clock.
-- Without "Gate symbols" in the toolbar, every cell is a box that names its pins.
 - A pin says what its wire cannot: `A = 8'h80` is a constant, `B = sh[0]` one bit of the wire. A circle
   marks an active low pin or a falling clock edge.
-- When the driver of an input is out of view, the wire says what it is before the pin: the name of the signal
-  or, if it has none, what computes it, such as `state == 2'h2`. "…" stands for more logic. Hover over a wire
-  to see the same.
 - "Show the logic around" a signal shows what computes it and what uses it, up to the next registers,
   memories, instances and ports. It is in the menus of wires, pins, ports, registers and names in the
   source. Pins that lead out of the view name the signal there.
@@ -154,49 +132,6 @@ of each there are, and the depth in cells.
   needs stronger cells, buffers and a clock tree. Large memories are not included.
 - A register or latch type that the library lacks gets a typical size, and the panel says so.
 
-## Waves
-
-"Waves" in the toolbar (Cmd+Shift+W), or `--waves sim.vcd` when starting, opens a VCD file that a simulation
-recorded with `$dumpfile` and `$dumpvars`. The Waves tab at the bottom shows signals over time. The diagram and
-the source show the values at its cursor.
-
-- Right-click a wire, a pin, a port or a name in the source and choose "Add … to the waves"; on a box this
-  adds its ports. An interface or an array adds each of its signals, an array at most 64.
-- Click in the waves to set the cursor; it snaps to a change close by. Shift+click sets a marker, and the
-  panel shows the time between them. The left and right arrow keys go to the previous and next change of the
-  selected signal.
-- `0→1` means that the signal changes at the cursor: the value before and after it. At a clock edge, the
-  values before it are what the registers read.
-- "Trace active driver" goes to the code that gave a signal its value. See below.
-- Pinch or Cmd+scroll to zoom, F to see everything. Drag a name to move it, Backspace removes it, a
-  double-click shows the signal in the diagram and source.
-- Right-click a signal for hexadecimal, decimal or binary, or to draw it as a curve. Enums show their names.
-- The design is found below the testbench by its signal names. The panel says where: "soc_top is tb.dut". If
-  that is wrong, set it in the panel's menu.
-- Cmd+R reads the source again, and the VCD file if it has changed. The panel says when the source is newer.
-- A wire that stands for several instances, or for some bits of a signal, shows no value.
-- Only VCD is read. Convert FST with `fst2vcd` from GTKWave; FSDB, WLF and other formats belong to their
-  simulators. The whole file is kept in memory, about 6 times its size: record less of a long simulation.
-- Changes within one time step are not kept; the last value counts.
-
-### Active driver
-
-Right-click a wire, a pin, a port, a name in the source or a signal in the waves and choose "Trace active
-driver", or press D in the waves. The viewer takes the signal's last change up to the cursor, finds the
-assignment that made it, and goes to that line. The cursor moves to the time of the change, or to the clock
-edge that caused it, so that the values beside the code are the ones it used. Trace the next signal from there.
-The result is also added to the Trace tab, which opens if there is more than one place or a warning.
-
-- To find the assignment, the `always` block is run with the recorded values: `if`, `case`, loops and
-  temporary variables count. If only some bits changed, only their drivers are shown. Of a `?:` over several
-  lines, the line of the chosen operand is shown.
-- "Possible drivers" means that it cannot be decided, mostly because a signal was not recorded; the title
-  names it. Tasks and blocks with several `@` or `wait` are not run.
-- The code's result is compared with the recorded value. If they differ, the title says so: the source may
-  be newer than the simulation, or something outside the design forced the signal.
-- Clocked code is assumed to read the values from just before the edge.
-- Memories and other unpacked arrays are not traced this way.
-
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -221,9 +156,9 @@ plane tab from RTL.
 
 - `model.py` reads the design with slang
 - `layout.py` places and routes
-- `diagram.py` and `source_view.py` are the two panes, and `gates.py` draws the symbols of cells
+- `diagram.py` and `source_view.py` are the two panes
 - `tracing.py` finds drivers and loads
-- `trace_view.py` lists them, and `message_view.py` is the panel at the bottom with the tabs
+- `trace_view.py` lists them
 - `source_index.py` finds what a name in the source stands for
 - `search.py` finds names
 - `nav_view.py` is the panel with the tree
@@ -231,8 +166,6 @@ plane tab from RTL.
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
-- `waves.py` reads VCD files and finds the design in them, and `wave_view.py` is their tab
-- `active.py` finds the active driver by running code with recorded values
 - `liberty.py` reads cell libraries for the estimates
 
 Tests: `python -m pytest tests` (needs pytest).

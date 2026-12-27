@@ -29,29 +29,17 @@ class Node:
     x: float = 0
     y: float = 0
     layer: int = 0
-    shape: object = None                          # with its own rows for the pins: gates.Shape
 
     @property
     def rows(self):
-        if self.shape:
-            return self.shape.rows
         return max(len(self.left), len(self.right), 1) + (HEAD if self.box else 0)
 
     @property
     def height(self):
         return self.rows * ROW
 
-    def pin_row(self, i, side):
-        """The row of pin i of the "left" or "right" side."""
-        if self.shape:
-            return self.shape.places[side == "right"][i]
-        return (HEAD if self.box else 0) + i
-
-    def pin_y(self, i, side="left"):
-        return self.y + (self.pin_row(i, side) + 0.5) * ROW
-
-    def rank(self, pin):
-        return self.shape.rank(pin) if self.shape else 0
+    def pin_y(self, i):
+        return self.y + ((HEAD if self.box else 0) + i + 0.5) * ROW
 
 
 @dataclass
@@ -62,11 +50,10 @@ class Wire:
     labels: list = field(default_factory=list)    # (x, y) where the net leaves a box
 
 
-def layout(nodes, label_width, hint_width=lambda pin, net: 0):
+def layout(nodes, label_width):
     """Sets x, y and pin order on the nodes. Returns {net: Wire}.
 
-    label_width(net) is the space to keep free for the net's name beside its driver, and
-    hint_width(pin, net) the least width between an input pin and the column before it.
+    label_width(net) is the space to keep free for the net's name beside its driver.
     """
     uses = defaultdict(int)
     for n in nodes:
@@ -85,7 +72,7 @@ def layout(nodes, label_width, hint_width=lambda pin, net: 0):
     _add_crossings(nodes, layers, live)
     _order(layers, live)
     _place_rows(layers, live)
-    return _route(layers, live, label_width, hint_width)
+    return _route(layers, live, label_width)
 
 
 # ------------------------------------------------------------------ columns
@@ -187,10 +174,10 @@ def _channel_nets(layers, c, live, position):
     """{net: ([positions at the left], [positions at the right])} for channel c."""
     found = defaultdict(lambda: ([], []))
     for net, n, i in _pins(layers[c], "right", live):
-        found[net][0].append(position(n, i, "right"))
+        found[net][0].append(position(n, i))
     if c + 1 < len(layers):
         for net, n, i in _pins(layers[c + 1], "left", live):
-            found[net][1].append(position(n, i, "left"))
+            found[net][1].append(position(n, i))
     return found
 
 
@@ -203,8 +190,8 @@ def _order(layers, live):
             top[n] = row
             row += n.rows
 
-    def position(n, i, side):
-        return top[n] + n.pin_row(i, side)
+    def position(n, i):
+        return top[n] + (HEAD if n.box else 0) + i
 
     def sweep(c, side):
         """Sort column c by where its pins on `side` lead."""
@@ -220,12 +207,11 @@ def _order(layers, live):
             for i, (_, net) in enumerate(pins):
                 ends = nets.get(net, ((), ())) if net in live else ((), ())
                 # Prefer what is across the channel; a loop back only has pins on this side.
-                peers = ends[far] or [p for p in ends[1 - far] if p != position(n, i, side)]
+                peers = ends[far] or [p for p in ends[1 - far] if p != position(n, i)]
                 goals.append(sum(peers) / len(peers) if peers else None)
             known = [g for g in goals if g is not None]
-            wanted[n] = sum(known) / len(known) if known else top[n]
-            filled = [(n.rank(pin), g if g is not None else math.inf)
-                      for (pin, _), g in zip(pins, goals)]
+            wanted[n] = sum(known) / len(known) if known else position(n, 0)
+            filled = [g if g is not None else math.inf for g in goals]
             setattr(n, side, [pins[i] for i in sorted(range(len(pins)), key=filled.__getitem__)])
         layers[c].sort(key=wanted.__getitem__)
         number(layers[c])
@@ -280,7 +266,7 @@ def _place_rows(layers, live):
     def settle(c, sides):
         wanted, weights = [], []
         nets = {s: _channel_nets(layers, c - 1 if s == "left" else c, live,
-                                 Node.pin_y)
+                                 lambda n, i: n.pin_y(i))
                 for s in sides if 0 <= (c - 1 if s == "left" else c) < len(layers) - 1}
         for n in layers[c]:
             moves = []
@@ -288,7 +274,7 @@ def _place_rows(layers, live):
                 far = 0 if s == "left" else 1
                 for i, (_, net) in enumerate(getattr(n, s)):
                     if net in live:
-                        own = n.pin_y(i, s)
+                        own = n.pin_y(i)
                         peers = found[net][far]
                         if peers:
                             moves.append(min((p - own for p in peers), key=abs)
@@ -345,7 +331,7 @@ def _pack(layer, wanted, weights):
 
 # ------------------------------------------------------------------ channels
 
-def _route(layers, live, label_width, hint_width):
+def _route(layers, live, label_width):
     wires = defaultdict(Wire)
     x = 0
     for c, layer in enumerate(layers):
@@ -355,7 +341,7 @@ def _route(layers, live, label_width, hint_width):
         right_edge = x + column
         # Wires inside the column: from narrow boxes out to its edges, and straight across it.
         for net, n, i in _pins(layer, "right", live):
-            y = n.pin_y(i, "right")
+            y = n.pin_y(i)
             if _is_cross(n):
                 wires[net].lines.append((x, y, right_edge, y))
             elif n.x + n.width < right_edge:
@@ -371,21 +357,18 @@ def _route(layers, live, label_width, hint_width):
         labels = 0
         for net, n, i in _pins(layer, "right", live):
             if n.box:
-                wires[net].labels.append((n.x + n.width, n.pin_y(i, "right")))
+                wires[net].labels.append((n.x + n.width, n.pin_y(i)))
                 labels = max(labels, n.x + n.width + label_width(net) - right_edge)
-        nets = _channel_nets(layers, c, live, Node.pin_y)
+        nets = _channel_nets(layers, c, live, lambda n, i: n.pin_y(i))
         tracks = _tracks(nets)
         if tracks is None:
             # Two nets each want the other's line. Half a row of offset removes every such clash.
             for n in layers[c + 1]:
                 n.y += ROW / 2
-            nets = _channel_nets(layers, c, live, Node.pin_y)
+            nets = _channel_nets(layers, c, live, lambda n, i: n.pin_y(i))
             tracks = _tracks(nets)
         first = right_edge + labels + MARGIN
         next_x = first + max(tracks.values(), default=0) * TRACK + MARGIN
-        hints = [hint_width(n.left[i][0], net) for net, n, i in _pins(layers[c + 1], "left", live)
-                 if n.box]
-        next_x = max(next_x, right_edge + labels + max(hints, default=0))
         for net, (ls, rs) in nets.items():
             w = wires[net]
             ys = sorted({*ls, *rs})
