@@ -1,6 +1,6 @@
 # SV Viewer
 
-Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals are the wires between them.
+Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals are the wires between them.  Functions similar to Synopsys Verdi.  
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
     .venv/bin/python sv_viewer.py examples/soc          # a folder
