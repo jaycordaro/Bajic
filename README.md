@@ -9,7 +9,10 @@ it offers schematic view (when yosys is installed) as well as gate estimates and
 waveform viewing of .vcd or .fst files, and other functions.
 
 To install: 
+```bash 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+    
 
 If you want to use the schematic view and gate and area estimates feature, install yosys if you
 have not already:
