@@ -11,6 +11,10 @@ waveform viewing of .vcd or .fst files, and other functions.
 To install: 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
+If you want to use the schematic view and gate and area estimates feature, install yosys if you
+have not already:
+    pip install yowasp-yosys
+
 After installation
     .venv/bin/python bajic.py # start up without any design, load it later inside the tool
     .venv/bin/python bajic.py examples/soc          # a folder
