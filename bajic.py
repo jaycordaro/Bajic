@@ -31,6 +31,8 @@ import tracing
 import waves
 import yosys_link
 from diagram import Diagram
+from clock_view import ClockView
+from clocks import Clocks
 from flow_view import FlowView
 from estimate_view import EstimateView
 from nav_view import NavView
@@ -108,8 +110,13 @@ class Window(QMainWindow):
         self.flow_view = FlowView(self.colors)
         self.flow_view.chosen.connect(self.show_step)
         self.flow_view.waves_wanted.connect(lambda step: self._add_waves([step.symbol]))
+        self.found_clocks = None                 # clocks.Clocks of the design, once wanted
+        self.clock_view = ClockView(self.colors)
+        self.clock_view.wanted.connect(self._want_clocks)
+        self.clock_view.chosen.connect(self.show_crossing)
+        self.clock_view.clock_chosen.connect(self.show_clock)
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
-                                    self.flow_view)
+                                    self.flow_view, self.clock_view)
         self.traces = self.messages.traces
         self.traces.chosen.connect(self.show_hit)
         self.estimate_view = EstimateView()
@@ -200,6 +207,11 @@ class Window(QMainWindow):
                tip="Show or hide the signals recorded by a simulation")
         action("Console", lambda: self._toggle(self.messages.console), "Ctrl+Shift+M",
                tip="Show or hide the console at the bottom")
+        self.domains_action = action("Clock domains", lambda: None, "Ctrl+Shift+K",
+                                     tip="Colour registers by their clock, and list the signals that go "
+                                         "from one clock to another")
+        self.domains_action.setCheckable(True)
+        self.domains_action.toggled.connect(self.show_domains)
         bar.addSeparator()
         action("Fit", self.diagram.fit, "Ctrl+0", tip="Fit the diagram in the window")
         action("Zoom in", lambda: self.diagram.zoom(1.25), "Ctrl+=", "Ctrl++", tip="Zoom in")
@@ -292,6 +304,10 @@ class Window(QMainWindow):
         self.netlists, self.estimates = {}, {}
         self.nav.show_design(design)
         self.estimate_view.clear()
+        self.found_clocks = None
+        self.clock_view.clear()
+        if self.domains_action.isChecked():
+            self._find_clocks()
         self._link()
         count, self.report = design.problems()
         self.problems.setText(f"{count} problem{'s' * (count != 1)} in the source")
@@ -1037,6 +1053,67 @@ class Window(QMainWindow):
         check.start(*asm_link.command(folder, wanted, check=True))
 
     # ---- drawing
+    # ---- clocks
+    def show_domains(self, on):
+        if on and self.design is not None:
+            self._find_clocks()
+            self.messages.open(self.clock_view)
+        self._color_domains()
+
+    def _want_clocks(self):
+        """From the button in the tab, which is also there after the tab was emptied."""
+        if self.domains_action.isChecked():
+            self.show_domains(True)
+        self.domains_action.setChecked(self.design is not None)
+
+    def _find_clocks(self):
+        if self.found_clocks is None:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self.found_clocks = Clocks(self.design)
+            finally:
+                QApplication.restoreOverrideCursor()
+        self.clock_view.show_clocks(self.found_clocks)
+        self.info.setText(self.clock_view.summary())
+
+    def _color_domains(self):
+        found = self.found_clocks if self.domains_action.isChecked() else None
+        if found is None:
+            self.diagram.show_domains()
+            return
+
+        def of_box(box):
+            if box.kind == "logic":
+                there = [found.own.get(box.target.path, {})]
+            elif box.kind in ("reg", "gate"):
+                there = [found.of_signals(box.paths)] if box.kind == "reg" else []
+            else:
+                there = [found.of_module(p) for p in box.paths]
+            return sorted({d for t in there for d in t}, key=lambda d: d.number)
+
+        def of_net(net):
+            paths = net.paths or [s.hierarchicalPath for s in net.symbols]
+            domains = {found.wires[p] for p in paths if p in found.wires}
+            return domains.pop() if len(domains) == 1 and next(iter(domains)) in found.domains else None
+        self.diagram.show_domains(of_box, of_net)
+
+    def show_crossing(self, crossing, source):
+        """Show the register that samples a signal of another clock, or where the signal is from."""
+        if source and crossing.source_hit is None:           # an input of the design
+            hit = self._declared([crossing.symbol])
+        else:
+            hit = crossing.source_hit if source else crossing.hit
+        self.show_hit(hit)
+        clock = crossing.start if source else crossing.end
+        self.info.set_only(html.escape(
+            f"{crossing.source if source else crossing.target}"
+            + (f", clock {clock.name}" if clock else "") + f"; {crossing.what}"))
+
+    def show_clock(self, domain):
+        hit = self._declared([domain.symbol])
+        if hit:
+            self.show_hit(hit)
+
     def draw(self):
         if self.design is None:
             return
@@ -1059,6 +1136,7 @@ class Window(QMainWindow):
                 contents = model.tops_contents(self.design)
             self.diagram.symbols = self.symbols.isChecked()
             self.diagram.show_contents(contents, self.clocks.isChecked())
+            self._color_domains()
             self._show_values()
         finally:
             QApplication.restoreOverrideCursor()
@@ -1100,6 +1178,7 @@ class Window(QMainWindow):
 
     def _update_actions(self):
         self.reload_action.setEnabled(self.design is not None)
+        self.domains_action.setEnabled(self.design is not None)
         self.back_action.setEnabled(bool(self.history))
         self.up_action.setEnabled(self.here is not None)
 

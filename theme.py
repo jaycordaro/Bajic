@@ -24,6 +24,24 @@ for _c in (_LIGHT, _DARK):        # the parts of a schematic
               end=_c["unresolved"], end_edge=_c["unresolved_edge"],       # and of a flow
               origin=_c["bad_fill"], origin_edge=_c["bad"])
 
+# Clocks: the one with the most registers first. Not orange or red, which mean something else here.
+_LIGHT.update({f"domain{i}": c for i, c in enumerate(
+    ("#2f6fdb", "#c2388f", "#0f8f86", "#7a4fd0", "#a87900", "#3f8f2f", "#8a5a3c", "#4a6078"))})
+_DARK.update({f"domain{i}": c for i, c in enumerate(
+    ("#6d9eeb", "#ee7fc0", "#45c4b8", "#b394f5", "#dcb440", "#86cf70", "#c79a7c", "#9db3cc"))})
+DOMAINS = 8
+
+
+def domain(colors, number):
+    """The colour of a clock; those after the first few share one."""
+    return colors[f"domain{number}" if number < DOMAINS else "unresolved_edge"]
+
+
+def tint(colors, color, part=0.24):
+    """A fill that goes with a colour."""
+    back = colors["canvas"]
+    return QColor(*(round(b + (c - b) * part) for b, c in zip(back.getRgb()[:3], color.getRgb()[:3])))
+
 
 def colors(palette):
     dark = palette.color(QPalette.ColorRole.Window).lightness() < 128

@@ -4,9 +4,10 @@ import html
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen,
                          QPolygonF)
-from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QMenu
+from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QLabel, QMenu
 
 import gates
+import theme
 from layout import ROW, Node, layout
 from tracing import DRIVERS, LOADS, port_symbol
 
@@ -39,6 +40,7 @@ class BoxItem(QGraphicsItem):
         self.box, self.node, self.colors, self.fonts = box, node, colors, fonts
         self.clock_marks = clock_marks and box.kind == "reg"
         self.selected = self.hover = False
+        self.domains = None                       # clocks of its registers, if those are shown
         self.setPos(node.x, node.y)
         self.setZValue(2)
         self.setAcceptHoverEvents(True)
@@ -60,7 +62,15 @@ class BoxItem(QGraphicsItem):
             lines.append(e(b.params))
         lines += [f".{e(p.name)}({e(_short(p.text, 60))})" for p in b.pins
                   if b.kind not in ("logic", "reg", "gate", "end", "origin") and not p.nets]
+        if self.domains:
+            lines.append("Clock: " + ", ".join(e(d.name) for d in self.domains))
         return "<br>".join(lines + [f"<i>{what[b.kind]}</i>"])
+
+    def show_domains(self, domains):
+        """`domains`: list of clocks.Domain, or None to show the kind of box again."""
+        self.domains = domains
+        self.setToolTip(self._tip())
+        self.update()
 
     def boundingRect(self):
         return QRectF(-10, -3, self.node.width + 20, self.node.height + 12)
@@ -88,6 +98,8 @@ class BoxItem(QGraphicsItem):
         c, b, w, h = self.colors, self.box, self.node.width, self.node.height
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         edge = c["hot"] if self.selected else c[b.kind + "_edge"]
+        if self.domains is not None and not self.selected and b.kind != "gate":
+            edge = theme.domain(c, self.domains[0].number) if len(self.domains) == 1 else c["dim"]
         if self.node.shape:
             gates.paint(p, self.node, b, c, self.fonts, edge,
                         2.4 if self.selected or self.hover else 1.4)
@@ -99,6 +111,8 @@ class BoxItem(QGraphicsItem):
         p.setBrush(c[b.kind])
         if b.count > 1:
             p.drawRoundedRect(QRectF(6, 6, w, h), 5, 5)
+        if self.domains is not None and b.kind != "gate":
+            self._fill(p, w, h)
         p.drawRoundedRect(QRectF(0, 0, w, h), 5, 5)
 
         p.setPen(c["text"])
@@ -132,6 +146,20 @@ class BoxItem(QGraphicsItem):
                     continue
                 p.setBrush(edge if pin.nets else c["canvas"])
                 p.drawEllipse(QPointF(0 if side == "left" else w, y + ROW / 2), 2.2, 2.2)
+
+
+    def _fill(self, p, w, h):
+        """A stripe for each clock below the box, which itself gets no other colour."""
+        p.save()
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(0, 0, w, h), 5, 5)
+        p.setClipPath(shape)
+        c, n = self.colors, len(self.domains)
+        p.fillRect(QRectF(0, 0, w, h), c["unresolved"])
+        for i, d in enumerate(self.domains):
+            p.fillRect(QRectF(w * i / n, 0, w / n + 0.5, h), theme.tint(c, theme.domain(c, d.number)))
+        p.restore()
+        p.setBrush(Qt.BrushStyle.NoBrush)
 
 
 class PortItem(QGraphicsItem):
@@ -171,6 +199,7 @@ class WireItem(QGraphicsItem):
         self.value = ""                           # of the signal at the cursor of the waves
         self.hints = []                           # HintItems on it
         self.lit = self.hover = False
+        self.domain = None                        # the clock it carries, if clocks are shown
         self.path = QPainterPath()
         for x1, y1, x2, y2 in wire.lines:
             self.path.moveTo(x1, y1)
@@ -219,6 +248,8 @@ class WireItem(QGraphicsItem):
     def paint(self, p, option, widget=None):
         hot = self.lit or self.hover
         color = self.colors["hot" if hot else "clock" if self.net.is_clock_reset else "wire"]
+        if self.domain is not None and not hot:
+            color = theme.domain(self.colors, self.domain.number)
         p.setPen(QPen(color, (2.2 if self.net.width else 1.1) + hot * 0.8))
         for x1, y1, x2, y2 in self.wire.lines:
             p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
@@ -304,6 +335,10 @@ class Diagram(QGraphicsView):
         self.symbols = True                       # draw cells as gates, where possible
         self._press = None
         self._fitted = True
+        self.legend = QLabel(self.viewport())     # names of the clocks shown
+        self.legend.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.legend.move(10, 8)
+        self.legend.hide()
 
     # ---- building
     def show_contents(self, contents, clocks=True):
@@ -412,6 +447,27 @@ class Diagram(QGraphicsView):
             if value != w.value:
                 w.value = _short(value, VALUE)
                 w.update()
+
+    def show_domains(self, of_box=None, of_net=None):
+        """Colour boxes by `of_box(box)`, a list of clocks, and wires by `of_net(net)`, one or None."""
+        shown = {}
+        for item in self.boxes:
+            item.show_domains(of_box(item.box) if of_box else None)
+            shown.update(dict.fromkeys(item.domains or ()))
+        for w in self.wires:
+            w.domain = of_net(w.net) if of_net else None
+            shown.update(dict.fromkeys([w.domain] if w.domain else ()))
+            w.update()
+        rows = []
+        for d in sorted(shown, key=lambda d: d.number):
+            color = theme.domain(self.colors, d.number).name()
+            rows.append(f'<span style="color:{color}">■</span>&nbsp;{html.escape(d.name)}')
+        back = self.colors["canvas"]
+        self.legend.setStyleSheet(f"background: {back.name()}; color: {self.colors['text'].name()}; "
+                                  f"border: 1px solid {self.colors['port'].name()}; padding: 4px 8px;")
+        self.legend.setText("<br>".join(rows))
+        self.legend.adjustSize()
+        self.legend.setVisible(bool(rows))
 
     # ---- selection
     def select(self, box_id):
