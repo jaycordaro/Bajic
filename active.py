@@ -9,7 +9,6 @@ clocked code, those after the change for the rest. What it writes last is the ac
 
 No Qt in here.
 """
-from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 
 import pyslang
@@ -25,6 +24,7 @@ T = ast.TimingControlKind
 C = ast.CaseStatementCondition
 E = ast.EdgeKind
 MAX_STEPS = 20000            # statements run in one procedure
+MAX_BACK = 100_000           # values looked at for the one that differs
 MAX_EDGES = 2000             # looked at for the last write of a value that never changed
 
 _VALUES = (X.NamedValue, X.HierarchicalValue)
@@ -738,8 +738,11 @@ class Finder:
             return None
         wave = signal.wave
         if wave.real or (bits is None and not unknown):
-            while i and wave.values[i] == wave.values[i - 1]:     # recorded again
-                i -= 1
+            for _ in range(MAX_BACK):
+                before = wave.prev(i)
+                if before < 0 or wave.raw(i) != wave.raw(before):
+                    break
+                i = before                       # recorded again
             return signal, i
         if bits and wave.width != _size(symbol.type):
             return None
@@ -748,11 +751,14 @@ class Finder:
         new = wave.bits(i)
         if unknown:
             places = [p for p in places if new[p] in "xz"]
-        while i:
-            old = wave.bits(i - 1)
+        for _ in range(MAX_BACK):
+            before = wave.prev(i)
+            if before < 0:
+                break
+            old = wave.bits(before)
             if any(old[p] not in "xz" if unknown else old[p] != new[p] for p in places):
                 break
-            i -= 1
+            i = before
         return signal, i
 
     def find(self, symbol, time, bits=None, unknown=False, feeds=False):
@@ -764,9 +770,12 @@ class Finder:
             return None
         signal, i = place
         wave = signal.wave
-        new, old = wave.bits(i), wave.bits(i - 1) if i else ""
-        answer = Answer(wave.times[i], old, new, since=wave.times[i])
-        when = wave.times[i] if i else time      # without a change: whatever keeps the value now
+        before = wave.prev(i)
+        changed = before >= 0
+        new, old = wave.bits(i), wave.bits(before) if changed else ""
+        since = wave.time(i)
+        answer = Answer(since, old, new, since=since)
+        when = since if changed else time        # without a change: whatever keeps the value now
         runs = [WHOLE] if wave.real else _runs(old, new)
         if not wave.real and (bits or unknown):
             if unknown:                          # as if they had just become unknown
@@ -777,7 +786,7 @@ class Finder:
         done, edges, sure = {}, [], True
         all_bits = 0, wave.width - 1
         whole = {}                               # (signal, code) -> its bits that are this signal
-        if i and not wave.real:
+        if changed and not wave.real:
             for c in self.tracer.trace([symbol], DRIVERS, all_bits).code:
                 whole[c.key, id(c.node)] = c.bits
         for run in runs:
@@ -792,7 +801,7 @@ class Finder:
                 self._feed(answer, glue, glue._reads(e), None)
             for c in result.code:
                 answer.code.append(c)
-                if c.kind in _ONCE and i:
+                if c.kind in _ONCE and changed:
                     continue
                 at, found, known = self._of_code(c, when, done, answer)
                 sure = sure and known
@@ -818,7 +827,7 @@ class Finder:
                                 got = w.value[len(w.value) - 1 - (b - w.bits[0])]
                                 given.setdefault(b - c.bits[0] + run[0], {}).setdefault(
                                     got, id(c.node))
-                    if known and i and w.value and not wave.real:
+                    if known and changed and w.value and not wave.real:
                         # All it wrote, changed or not, if the signals correspond bit by bit.
                         for bits, asked in ((whole.get((c.key, id(c.node))), all_bits),
                                             (c.bits, run)):
@@ -976,13 +985,13 @@ class Finder:
             if signal is None:
                 raise _CannotRun(symbol.hierarchicalPath)
             i = signal.wave.index(time)
-            while i > 0:
-                a, b = signal.wave.bits(i - 1)[-1], signal.wave.bits(i)[-1]
+            while (before := signal.wave.prev(i)) >= 0:
+                a, b = signal.wave.bits(before)[-1], signal.wave.bits(i)[-1]
                 rises, falls = (a == "0" or b == "1"), (a == "1" or b == "0")
                 if a != b and (rises and e.edge != E.NegEdge or falls and e.edge != E.PosEdge):
-                    last = max(last or 0, signal.wave.times[i])
+                    last = max(last or 0, signal.wave.time(i))
                     break
-                i -= 1
+                i = before
         if last is None:
             raise _CannotRun
         return last, keys
@@ -995,7 +1004,7 @@ class Finder:
             self.resized.add(symbol.hierarchicalPath)
             return None
         wave = signal.wave
-        i = bisect_left(wave.times, time) - 1 if before else wave.index(time)
+        i = wave.index_before(time) if before else wave.index(time)
         return wave.bits(i) if i >= 0 else None
 
 

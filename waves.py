@@ -1,4 +1,6 @@
-"""Reads what a simulation recorded (a VCD file) and finds the signals of the design in it.
+"""Reads what a simulation recorded and finds the signals of the design in it.
+
+VCD files are read here, FST files by fst.py.
 
     dump = load("sim.vcd")
     link = Link(dump, design)            # finds the design below the testbench
@@ -8,7 +10,7 @@
 No Qt in here.
 """
 import re
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from collections import deque
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -20,6 +22,7 @@ from model import K, _flatten, _is_interface, _members
 HEX, UNSIGNED, SIGNED, BINARY = "hex", "unsigned", "signed", "binary"
 CHUNK = 1 << 22
 MAX_ELEMENTS = 64            # of an unpacked array
+MAX_NUMBERS = 5_000_000      # to keep of a signal that is drawn as a curve
 
 _UNITS = [("s", 0), ("ms", -3), ("µs", -6), ("ns", -9), ("ps", -12), ("fs", -15)]
 _RANGE = re.compile(r"\[(-?\d+)(?::(-?\d+))?\]$")
@@ -36,9 +39,31 @@ class Wave:
         """Position of the value that holds at a time; -1 before the first."""
         return bisect_right(self.times, time) - 1
 
+    # Positions need not be consecutive (see fst.py): use `next` and `prev`, not + 1 and - 1.
+    def first(self):
+        return 0 if self.times else None
+
+    def next(self, i):
+        """The position after one, or None. `i` can be -1."""
+        return i + 1 if i + 1 < len(self.times) else None
+
+    def prev(self, i):
+        """The position before one, or -1."""
+        return i - 1
+
+    def time(self, i):
+        return self.times[i]
+
+    def raw(self, i):
+        return self.values[i]
+
+    def history(self):
+        """All (times, values); of a large file this takes long."""
+        return self.times, self.values
+
     def bits(self, i):
         """Value i as a string of `width` characters 0, 1, x and z; of a real, its text."""
-        text = self.values[i].decode("ascii", "replace")
+        text = self.raw(i).decode("ascii", "replace")
         if self.real:
             return text
         text = text.lower()
@@ -47,18 +72,18 @@ class Wave:
 
     def near(self, time):
         """The time of the change closest to a time, or None."""
-        i = bisect_left(self.times, time)
-        around = self.times[max(0, i - 1):i + 1]
-        return min(around, key=lambda t: abs(t - time)) if around else None
+        i = self.index(time)
+        around = [i] * (i >= 0) + [n for n in [self.next(i)] if n is not None]
+        return min(map(self.time, around), key=lambda t: abs(t - time)) if around else None
+
+    def is_unknown(self, i):
+        return any(c in b"xXzZ" for c in self.raw(i))
 
     def unknown_near(self, time):
         """A time with an X or Z: the given one, else the last before it, else the next. Or None."""
         if self.real:
             return None
-
-        def bad(i):
-            return any(c in b"xXzZ" for c in self.values[i])
-        i = self.index(time)
+        bad, i = self.is_unknown, self.index(time)
         if i >= 0 and bad(i):
             return time
         found = next((j for j in range(i - 1, -1, -1) if bad(j)), None)
@@ -67,12 +92,34 @@ class Wave:
         return next((self.times[j] for j in range(i + 1, len(self.times)) if bad(j)), None)
 
     def after(self, time):
-        i = bisect_right(self.times, time)
-        return self.times[i] if i < len(self.times) else None
+        i = self.next(self.index(time))
+        return None if i is None else self.time(i)
 
     def before(self, time):
-        i = bisect_left(self.times, time)
-        return self.times[i - 1] if i else None
+        i = self.index_before(time)
+        return self.time(i) if i >= 0 else None
+
+    def index_before(self, time):
+        """Position of the value that holds right before a time, or -1."""
+        i = self.index(time)
+        return self.prev(i) if i >= 0 and self.time(i) == time else i
+
+    # ---- for drawing
+    def stretches(self, start, end, per):
+        """[(start, end, first position, last position or None)] of what to draw between two times.
+
+        With a last position, the signal changes often there, and nothing more is known. `per`: how
+        much time a pixel stands for."""
+        i = max(self.index(start), 0)
+        if self.times:
+            yield max(start, self.times[0]), end, i, None
+
+    def runs(self, first, last):
+        """[(key, i, j)]: positions first to last are i to j in run(key), a list of values."""
+        yield 0, first, last
+
+    def run(self, key):
+        return [self.bits(i) for i in range(len(self.times))]
 
 
 def joined(waves):
@@ -81,9 +128,12 @@ def joined(waves):
         return waves[0]
     whole = Wave(sum(w.width for w in waves))
     now = ["x" * w.width for w in waves]
-    changes = sorted((t, part, i) for part, w in enumerate(waves) for i, t in enumerate(w.times))
+    parts = [Wave(w.width) for w in waves]
+    for part, w in zip(parts, waves):
+        part.times, part.values = w.history()
+    changes = sorted((t, part, i) for part, w in enumerate(parts) for i, t in enumerate(w.times))
     for t, part, i in changes:
-        now[part] = waves[part].bits(i)
+        now[part] = parts[part].bits(i)
         value = "".join(now).encode()
         if whole.times and whole.times[-1] == t:
             whole.values[-1] = value
@@ -112,6 +162,15 @@ class Scope:
             yield s
             queue.extend(s.scopes.values())
 
+    def add(self, name, where, wave):
+        """Enter a signal under the name a file gives it, with "[7:0]" in `where` or in the name."""
+        name = name.lstrip("\\")
+        if not where and (m := _RANGE.search(name)) and m[2]:           # data[7:0]
+            name, where = name[:m.start()], m[0]
+        m = _RANGE.fullmatch(where)
+        bits = (int(m[1]), int(m[2] or m[1])) if m else None
+        self.vars.setdefault(name, {})[bits] = wave
+
     def find(self, steps):
         s = self
         for name in steps:
@@ -127,6 +186,13 @@ class Dump:
     start: int = 0
     end: int = 0
     stamp: tuple = ()        # to see whether the file has changed
+    problem: str = ""        # why values could not be read later on
+    on_problem: object = None                    # called with that text, the first time
+
+    def trouble(self, text):
+        first, self.problem = not self.problem, self.problem or text
+        if first and self.on_problem:
+            self.on_problem(text)
 
     def time_text(self, time):
         """A time in the largest unit that leaves a whole part: "1.25 µs"."""
@@ -149,14 +215,19 @@ def stamp(path):
 
 
 def load(path, progress=lambda part: True):
-    """Read a VCD file. ValueError says why it cannot be used.
+    """Read a VCD or FST file. ValueError says why it cannot be used.
 
     `progress` is called with the part read, 0 to 1; None is returned if it answers False."""
+    import fst                                   # which needs the classes above
     path = str(path)
     try:
         mark = stamp(path)
         with open(path, "rb") as f:
-            return _read(f, path, mark, progress)
+            start = f.read(32)
+            f.seek(0)
+            if not fst.is_fst(start):            # simulators also write FST to a file named .vcd
+                return _read(f, path, mark, progress)
+        return fst.read(path, mark, progress)
     except OSError as e:
         raise ValueError(f"Cannot read {path}: {e.strerror}") from e
 
@@ -164,10 +235,10 @@ def load(path, progress=lambda part: True):
 def _read(f, path, mark, progress):
     text = f.read(CHUNK)
     if not text.lstrip().startswith(b"$"):
-        if Path(path).suffix.lower() in (".fst", ".fsdb", ".wlf", ".vpd", ".shm", ".ghw"):
-            raise ValueError(f"{Path(path).name} is not a VCD file. Let the simulator write VCD, "
-                             "or convert the file first, for example with fst2vcd from GTKWave.")
-        raise ValueError(f"{Path(path).name} is not a VCD file.")
+        if Path(path).suffix.lower() in (".fsdb", ".wlf", ".vpd", ".shm", ".ghw"):
+            raise ValueError(f"{Path(path).name} is not a VCD or FST file. Let the simulator "
+                             "write one of these, or convert the file first.")
+        raise ValueError(f"{Path(path).name} is not a VCD or FST file.")
     while (at := text.find(b"$enddefinitions")) < 0:
         more = f.read(CHUNK)
         if not more:
@@ -226,14 +297,9 @@ def _header(text):
             here = here.parent or here
         elif word == "$var" and len(args) >= 4 and args[1].isdigit():
             kind, width, code = args[0], int(args[1]), args[2].encode()
-            name, where = args[3].lstrip("\\"), "".join(args[4:])
-            if not where and (m := _RANGE.search(name)) and m[2]:       # data[7:0]
-                name, where = name[:m.start()], m[0]
-            m = _RANGE.fullmatch(where)
-            bits = (int(m[1]), int(m[2] or m[1])) if m else None
             wave = waves.setdefault(code, Wave(max(width, 1), kind in ("real", "realtime",
                                                                        "shortreal", "string")))
-            here.vars.setdefault(name, {})[bits] = wave
+            here.add(args[3], "".join(args[4:]), wave)
     return root, scale, waves
 
 
@@ -305,6 +371,7 @@ class Signal:
     signed: bool = False
     names: dict = field(default_factory=dict)    # of an enum: number -> name
     radix: str = ""          # "" is the natural one: an enum's names, else hex
+    _numbers: dict = field(default_factory=dict, repr=False, compare=False)
 
     def value(self, i):
         if i < 0:
@@ -322,17 +389,23 @@ class Signal:
     def text(self, time):
         """The value at a time, with the one before if it changes right then."""
         i = self.wave.index(time)
-        if i > 0 and self.wave.times[i] == time:
-            old, new = self.value(i - 1), self.value(i)
+        if i >= 0 and self.wave.time(i) == time and (before := self.wave.prev(i)) >= 0:
+            old, new = self.value(before), self.value(i)
             return f"{old}→{new}" if old != new else new
         return self.value(i)
 
-    def numbers(self):
-        """Every value as a number, for drawing a curve; None where it is not known."""
-        if self.wave.real:
-            return [_float(self.wave.bits(i)) for i in range(len(self.wave.values))]
+    def numbers(self, first, last):
+        """The values at positions first to last, for drawing a curve; None where not known."""
         signed = self.radix == SIGNED or (self.signed and self.radix != UNSIGNED)
-        return [number(self.wave.bits(i), signed) for i in range(len(self.wave.values))]
+        found = []
+        for key, i, j in self.wave.runs(first, last):
+            if (key, signed) not in self._numbers:
+                if sum(map(len, self._numbers.values())) > MAX_NUMBERS:
+                    self._numbers.clear()
+                self._numbers[key, signed] = [
+                    _float(b) if self.wave.real else number(b, signed) for b in self.wave.run(key)]
+            found += self._numbers[key, signed][i:j + 1]
+        return found
 
     def longest(self):
         """About how many characters a value takes."""

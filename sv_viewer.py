@@ -2,7 +2,7 @@
 """Browse a SystemVerilog codebase as block diagrams.
 
     python sv_viewer.py [folder, .sv/.v files or .f file lists] [-D NAME[=VALUE]] [-I DIR]
-                        [--lib FILE.lib] [--waves FILE.vcd]
+                        [--lib FILE.lib] [--waves FILE.vcd or .fst]
 """
 import argparse
 import html
@@ -13,7 +13,7 @@ import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PyQt6.QtCore import QProcess, Qt
+from PyQt6.QtCore import QProcess, Qt, QTimer
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog,
                              QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog,
@@ -707,7 +707,7 @@ class Window(QMainWindow):
     def choose_waves(self):
         start = str(Path(self.dump.path).parent) if self.dump else ""
         path, _ = QFileDialog.getOpenFileName(self, "Open what a simulation recorded", start,
-                                              "Value change dump (*.vcd);;All files (*)")
+                                              "Recordings (*.vcd *.fst);;All files (*)")
         if path:
             self.open_waves(path)
 
@@ -738,7 +738,11 @@ class Window(QMainWindow):
             dialog.setValue(min(int(part * 100), 99))
             return not dialog.wasCanceled()
         try:
-            return waves.load(path, progress)
+            dump = waves.load(path, progress)
+            if dump:                             # an FST file is read further while it is shown
+                dump.on_problem = lambda text: QTimer.singleShot(0, lambda: self._tell(
+                    QMessageBox.warning, "Cannot show all waves", f"{Path(path).name}: {text}"))
+            return dump
         except ValueError as e:
             error = str(e)
         finally:
@@ -760,7 +764,7 @@ class Window(QMainWindow):
         self.link = waves.Link(self.dump, self.design, self._scopes) \
             if self.dump and self.design else None
         for row in self.waves.rows:
-            row.signal = row.numbers = None
+            row.signal = None
             module = self._parent_of(row.base) if self.link else None
             for s in self.index.signals(module, row.base[len(module.path) + 1:]) if module else []:
                 row.signal = next((x for x in self.link.signals(s) if x.path == row.path), None)
@@ -1107,7 +1111,7 @@ def main():
     p.add_argument("-I", dest="incdirs", action="append", default=[], metavar="DIR")
     p.add_argument("--lib", dest="library", action="append", default=[], metavar="FILE",
                    help="a cell library (.lib) for the area in the estimates")
-    p.add_argument("--waves", metavar="FILE", help="a VCD file recorded by a simulation")
+    p.add_argument("--waves", metavar="FILE", help="a VCD or FST file recorded by a simulation")
     args = p.parse_args()
     app = QApplication(sys.argv[:1])
     window = Window(args.defines, args.incdirs)

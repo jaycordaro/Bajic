@@ -93,13 +93,13 @@ class Flow:
         if place is None:
             return None
         signal, i = place
-        key = symbol.hierarchicalPath, bits, signal.wave.times[i]
+        key = symbol.hierarchicalPath, bits, signal.wave.time(i)
         if key in self.steps:
             return self.steps[key]
         answer = self.finder.find(symbol, time, bits, self.unknown, feeds=True)
         step = self.steps[key] = Step(
             _select_name(symbol, bits), symbol, bits, answer.time, answer.since,
-            self._text(signal, i - 1, bits) if i else "", self._text(signal, i, bits),
+            self._text(signal, signal.wave.prev(i), bits), self._text(signal, i, bits),
             answer.clocked, answer.hits)
         for f in answer.feeds:
             step.inputs.append(self._input(f))
@@ -123,7 +123,7 @@ class Flow:
         place = self.finder.since(feed.symbol, feed.time, bits)
         if place and (place[0].wave.real or place[0].wave.width == feed.symbol.type.bitstreamWidth):
             signal, i = place
-            found.value, found.changed = self._text(signal, i, bits), signal.wave.times[i]
+            found.value, found.changed = self._text(signal, i, bits), signal.wave.time(i)
             if not signal.wave.real:
                 text = signal.wave.bits(i)
                 if bits:
