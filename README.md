@@ -22,7 +22,7 @@ After installation
     .venv/bin/python bajic.py rtl --waves sim.fst   # to start with waves 
 
 ## Usage
-The image below shows the toy soc design in '/examples'. 
+The image below shows the toy soc design in '/examples/soc'. 
 ![Project Screenshot](images/ex_top.png)
 Each box represents a module in the toplevel.  The meaning for the different colors of the modules, and the action of left clicking modules with the different colors are shown in the table, below: 
 are shown in the table, below:
