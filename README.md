@@ -35,8 +35,8 @@ Each box represents a module in the toplevel.  The meaning for the different col
 are shown in the table, below:
 | Box | Left Click |
 |---|---|
-| Blue: has submodules | opens it and shows them |
-| Green: plain RTL | shows its file on the right |
+| Blue: has submodules | goes down the hierarchy and shows the submodules |
+| Green: plain RTL | shows the RTL file on the window to the right of the module browser |
 | Yellow, dashed: "RTL in this module" | shows the enclosing module's file |
 | Grey, dashed: no source found | shows the line where it is instantiated |
 
