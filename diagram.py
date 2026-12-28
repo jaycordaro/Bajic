@@ -63,11 +63,12 @@ class BoxItem(QGraphicsItem):
         lines += [f".{e(p.name)}({e(_short(p.text, 60))})" for p in b.pins
                   if b.kind not in ("logic", "reg", "gate", "end", "origin") and not p.nets]
         if self.domains:
-            lines.append("Clock: " + ", ".join(e(d.name) for d in self.domains))
+            lines.append(("Activity: " if hasattr(self.domains[0], "heat") else "Clock: ") + ", ".join(e(d.name) for d in self.domains))
         return "<br>".join(lines + [f"<i>{what[b.kind]}</i>"])
 
     def show_domains(self, domains):
-        """`domains`: list of clocks.Domain, or None to show the kind of box again."""
+        """`domains`: list of clocks.Domain, or of one activity_view.Step, or None to show the kind of
+        box again."""
         self.domains = domains
         self.setToolTip(self._tip())
         self.update()
@@ -99,7 +100,8 @@ class BoxItem(QGraphicsItem):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         edge = c["hot"] if self.selected else c[b.kind + "_edge"]
         if self.domains is not None and not self.selected and b.kind != "gate":
-            edge = theme.domain(c, self.domains[0].number) if len(self.domains) == 1 else c["dim"]
+            edge = c["dim"] if len(self.domains) != 1 or hasattr(self.domains[0], "heat") else \
+                theme.mark(c, self.domains[0])
         if self.node.shape:
             gates.paint(p, self.node, b, c, self.fonts, edge,
                         2.4 if self.selected or self.hover else 1.4)
@@ -157,7 +159,7 @@ class BoxItem(QGraphicsItem):
         c, n = self.colors, len(self.domains)
         p.fillRect(QRectF(0, 0, w, h), c["unresolved"])
         for i, d in enumerate(self.domains):
-            p.fillRect(QRectF(w * i / n, 0, w / n + 0.5, h), theme.tint(c, theme.domain(c, d.number)))
+            p.fillRect(QRectF(w * i / n, 0, w / n + 0.5, h), theme.fill(c, d))
         p.restore()
         p.setBrush(Qt.BrushStyle.NoBrush)
 
@@ -249,7 +251,7 @@ class WireItem(QGraphicsItem):
         hot = self.lit or self.hover
         color = self.colors["hot" if hot else "clock" if self.net.is_clock_reset else "wire"]
         if self.domain is not None and not hot:
-            color = theme.domain(self.colors, self.domain.number)
+            color = theme.mark(self.colors, self.domain, line=True)
         p.setPen(QPen(color, (2.2 if self.net.width else 1.1) + hot * 0.8))
         for x1, y1, x2, y2 in self.wire.lines:
             p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
@@ -449,7 +451,8 @@ class Diagram(QGraphicsView):
                 w.update()
 
     def show_domains(self, of_box=None, of_net=None):
-        """Colour boxes by `of_box(box)`, a list of clocks, and wires by `of_net(net)`, one or None."""
+        """Colour boxes by `of_box(box)`, a list of clocks or of one activity_view.Step, and wires by
+        `of_net(net)`, one or None."""
         shown = {}
         for item in self.boxes:
             item.show_domains(of_box(item.box) if of_box else None)
@@ -460,7 +463,7 @@ class Diagram(QGraphicsView):
             w.update()
         rows = []
         for d in sorted(shown, key=lambda d: d.number):
-            color = theme.domain(self.colors, d.number).name()
+            color = theme.mark(self.colors, d).name()
             rows.append(f'<span style="color:{color}">■</span>&nbsp;{html.escape(d.name)}')
         back = self.colors["canvas"]
         self.legend.setStyleSheet(f"background: {back.name()}; color: {self.colors['text'].name()}; "

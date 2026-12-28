@@ -21,6 +21,7 @@ from model import K, _flatten, _is_interface, _members
 
 HEX, UNSIGNED, SIGNED, BINARY = "hex", "unsigned", "signed", "binary"
 CHUNK = 1 << 22
+PIECE = 1 << 16              # values handed out together
 MAX_ELEMENTS = 64            # of an unpacked array
 MAX_NUMBERS = 5_000_000      # to keep of a signal that is drawn as a curve
 
@@ -60,6 +61,13 @@ class Wave:
     def history(self):
         """All (times, values); of a large file this takes long."""
         return self.times, self.values
+
+    def between(self, start, end):
+        """The raw values from the one that holds at `start` to the last up to `end`, in pieces: lists,
+        or bytes with one character for each value. A list can have numbers instead of texts."""
+        first, last = max(self.index(start), 0), bisect_right(self.times, end)
+        for i in range(first, last, PIECE):
+            yield self.values[i:min(i + PIECE, last)]
 
     def bits(self, i):
         """Value i as a string of `width` characters 0, 1, x and z; of a real, its text."""

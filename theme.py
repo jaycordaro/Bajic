@@ -31,10 +31,27 @@ _DARK.update({f"domain{i}": c for i, c in enumerate(
     ("#6d9eeb", "#ee7fc0", "#45c4b8", "#b394f5", "#dcb440", "#86cf70", "#c79a7c", "#9db3cc"))})
 DOMAINS = 8
 
+# How much a part of the design changes, from nothing to a lot.
+_LIGHT.update({f"heat{i}": c for i, c in enumerate(("#dcdfe5", "#e8e0fc", "#cfbdf8", "#b094f0", "#9068e4"))})
+_DARK.update({f"heat{i}": c for i, c in enumerate(("#363a43", "#2e2352", "#45327c", "#6145ab", "#8260d6"))})
+_LIGHT.update({f"heatwire{i}": c for i, c in enumerate(("#c3cad6", "#b7a0ee", "#9d7de6", "#7f56d9", "#5b2fc0"))})
+_DARK.update({f"heatwire{i}": c for i, c in enumerate(("#4b5465", "#6650a8", "#8265cf", "#a184ee", "#c9b5ff"))})
+
 
 def domain(colors, number):
     """The colour of a clock; those after the first few share one."""
     return colors[f"domain{number}" if number < DOMAINS else "unresolved_edge"]
+
+
+def mark(colors, shown, line=False):
+    """The colour of a clocks.Domain, or of a step of activity_view.STEPS. `line`: strong enough for a wire."""
+    return colors[f"heat{'wire' * line}{shown.heat}"] if hasattr(shown, "heat") else domain(colors, shown.number)
+
+
+def fill(colors, shown):
+    """The same for the inside of a box."""
+    color = mark(colors, shown)
+    return color if hasattr(shown, "heat") else tint(colors, color)
 
 
 def tint(colors, color, part=0.24):

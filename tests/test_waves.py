@@ -238,7 +238,7 @@ def test_values_beside_the_wires(window):
 def test_waves_are_a_tab(window):
     tabs = window.messages
     assert [tabs.tabText(i) for i in range(tabs.count())] == [
-        "Trace", "Console", "Waves", "Flow", "Clocks"]
+        "Trace", "Console", "Waves", "Flow", "Clocks", "Activity"]
     window.toggle_waves()
     assert not tabs.isVisible()
     window.toggle_waves()

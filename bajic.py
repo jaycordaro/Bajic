@@ -31,6 +31,8 @@ import tracing
 import waves
 import yosys_link
 from diagram import Diagram
+from activity import Activity, Cancelled
+from activity_view import ActivityView, step
 from clock_view import ClockView
 from clocks import Clocks
 from flow_view import FlowView
@@ -115,8 +117,14 @@ class Window(QMainWindow):
         self.clock_view.wanted.connect(self._want_clocks)
         self.clock_view.chosen.connect(self.show_crossing)
         self.clock_view.clock_chosen.connect(self.show_clock)
+        self.activity = None                     # activity.Activity of the recording, once wanted
+        self.activity_view = ActivityView(self.colors)
+        self.activity_view.wanted.connect(self._want_activity)
+        self.activity_view.chosen.connect(self.show_signal)
+        self.activity_view.module_chosen.connect(self._show_part)
+        self.activity_view.fill_menu = self._activity_menu
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
-                                    self.flow_view, self.clock_view)
+                                    self.flow_view, self.clock_view, self.activity_view)
         self.traces = self.messages.traces
         self.traces.chosen.connect(self.show_hit)
         self.estimate_view = EstimateView()
@@ -212,6 +220,11 @@ class Window(QMainWindow):
                                          "from one clock to another")
         self.domains_action.setCheckable(True)
         self.domains_action.toggled.connect(self.show_domains)
+        self.activity_action = action("Activity", lambda: None, "Ctrl+Shift+A",
+                                      tip="Colour the diagram by how much signals change in the recording, and "
+                                          "list those that never do and registers clocked for nothing")
+        self.activity_action.setCheckable(True)
+        self.activity_action.toggled.connect(self.show_activity)
         bar.addSeparator()
         action("Fit", self.diagram.fit, "Ctrl+0", tip="Fit the diagram in the window")
         action("Zoom in", lambda: self.diagram.zoom(1.25), "Ctrl+=", "Ctrl++", tip="Zoom in")
@@ -777,6 +790,8 @@ class Window(QMainWindow):
         """Connect the design and the dump, after a change of either."""
         self._noted = {}
         self.flow_view.clear()                   # it refers to the old ones
+        self.activity = None
+        self.activity_view.clear()
         self.link = waves.Link(self.dump, self.design, self._scopes) \
             if self.dump and self.design else None
         for row in self.waves.rows:
@@ -788,6 +803,11 @@ class Window(QMainWindow):
                     row.signal.radix = row.radix
         self.finder = active.Finder(self.tracer, self.link) if self.link else None
         self.waves.show_dump(self.dump, self._waves_note())
+        if self.link is None:
+            self.activity_action.setChecked(False)
+        elif self.activity_action.isChecked() and not self._find_activity():
+            self.activity_action.setChecked(False)
+        self._update_actions()
 
     def _waves_note(self):
         if self.link is None:
@@ -1055,6 +1075,8 @@ class Window(QMainWindow):
     # ---- drawing
     # ---- clocks
     def show_domains(self, on):
+        if on:                                   # one colouring at a time
+            self.activity_action.setChecked(False)
         if on and self.design is not None:
             self._find_clocks()
             self.messages.open(self.clock_view)
@@ -1066,17 +1088,24 @@ class Window(QMainWindow):
             self.show_domains(True)
         self.domains_action.setChecked(self.design is not None)
 
-    def _find_clocks(self):
+    def _read_clocks(self):
         if self.found_clocks is None:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
                 self.found_clocks = Clocks(self.design)
             finally:
                 QApplication.restoreOverrideCursor()
+        return self.found_clocks
+
+    def _find_clocks(self):
+        self._read_clocks()
         self.clock_view.show_clocks(self.found_clocks)
         self.info.setText(self.clock_view.summary())
 
     def _color_domains(self):
+        if self.activity_action.isChecked() and self.activity:
+            self._color_activity()
+            return
         found = self.found_clocks if self.domains_action.isChecked() else None
         if found is None:
             self.diagram.show_domains()
@@ -1113,6 +1142,96 @@ class Window(QMainWindow):
         hit = self._declared([domain.symbol])
         if hit:
             self.show_hit(hit)
+
+    # ---- activity
+    def show_activity(self, on):
+        if on:
+            if not self.link or not (self.activity or self._find_activity()):
+                self.activity_action.setChecked(False)
+                return
+            self.domains_action.setChecked(False)
+            self.activity_view.show_activity(self.activity, self.dump.time_text)
+            self.messages.open(self.activity_view)
+            self.info.setText(self.activity_view.summary())
+        self._color_domains()
+
+    def _want_activity(self):
+        """From the buttons in the tab: read the recording, again if another part of it is wanted."""
+        if self.link is None:
+            self.choose_waves()
+            if self.link is None:
+                return
+        if self._find_activity():
+            if self.activity_action.isChecked():
+                self.show_activity(True)
+            self.activity_action.setChecked(True)
+
+    def _find_activity(self):
+        """Read how much each signal changes. Returns whether that is known now."""
+        start = end = None
+        if self.activity_view.part.isChecked():
+            marker = self.waves.canvas.marker
+            if marker is None or marker == self.waves.cursor:
+                self.info.setText("Set a marker in the waves first, with Shift+click: "
+                                  "the time between it and the cursor counts")
+                return False
+            start, end = sorted((marker, self.waves.cursor))
+        dialog = QProgressDialog("Reading how much signals change", "Cancel", 0, 100, self)
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(500)
+
+        def progress(part):
+            dialog.setValue(min(int(part * 100), 99))
+            return not dialog.wasCanceled()
+        try:
+            self.activity = Activity(self.link, self._read_clocks(), start, end, progress)
+        except Cancelled:
+            return False
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+        self.activity_view.show_activity(self.activity, self.dump.time_text)
+        return True
+
+    def _color_activity(self):
+        found = self.activity
+
+        def of_box(box):
+            if box.kind == "logic":
+                rate = found.of_code(box.target.path)
+            elif box.kind == "reg":
+                rate = found.of_signals(box.paths)
+            elif box.kind in ("hier", "rtl"):
+                rates = [r for p in box.paths if (r := found.of_module(p)) is not None]
+                rate = max(rates, default=None)
+            else:
+                rate = None
+            return None if rate is None else [step(rate)]
+
+        def of_net(net):
+            rate = found.of_signals(net.paths or [s.hierarchicalPath for s in net.symbols])
+            return None if rate is None else step(rate)
+        self.diagram.show_domains(of_box, of_net)
+
+    def show_signal(self, symbol, hit, text):
+        """Show a signal of the Activity tab: the code in `hit`, or its declaration."""
+        hit = hit or self._declared([symbol])
+        if hit:
+            self.show_hit(hit)
+            self.info.set_only(html.escape(text))
+
+    def _show_part(self, path):
+        module = self.design.find(path)
+        if module:
+            self._reveal(module, [], None if module.has_submodules() else path)
+            self._show_module(module)
+
+    def _activity_menu(self, menu, symbol):
+        name = symbol.hierarchicalPath
+        self._waves_menu(menu, name.replace("&", "&&"), [symbol])
+        for direction in (tracing.DRIVERS, tracing.LOADS):
+            menu.addAction(f"Trace {direction} of {name}".replace("&", "&&"),
+                           lambda d=direction: self.trace(name, [symbol], d))
 
     def draw(self):
         if self.design is None:
@@ -1179,6 +1298,7 @@ class Window(QMainWindow):
     def _update_actions(self):
         self.reload_action.setEnabled(self.design is not None)
         self.domains_action.setEnabled(self.design is not None)
+        self.activity_action.setEnabled(self.link is not None)
         self.back_action.setEnabled(bool(self.history))
         self.up_action.setEnabled(self.here is not None)
 
