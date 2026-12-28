@@ -2,14 +2,20 @@
 
 ![Bajić: open-source RTL analysis, design and debugging tool](images/logo.png)
 
-An RTL viewer and debugger for SystemVerilog, in homage to Isidor Bajić, following the tradition of naming RTL debugging tools after late Romantic Era composers.
+Bajić is a browser and debugging environment for SystemVerilog.  It is named in homage to 
+Isidor Bajić, in the tradition of naming RTL debugging tools after late Romantic Era composers.
+Besides RTL browsing and viewing the modules as block diagrams, tracing of drivers and loads,
+it offers schematic view (when yosys is installed) as well as gate estimates and area, 
+waveform viewing of .vcd or .fst files, and other functions.
 
-Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals are the wires between them.  Functions similar to Synopsys Verdi.  
-
+To install: 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+
+After installation
+    .venv/bin/python bajic.py # start up without any design, load it later inside the tool
     .venv/bin/python bajic.py examples/soc          # a folder
     .venv/bin/python bajic.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
-    .venv/bin/python bajic.py rtl --waves sim.fst   # with what a simulation recorded
+    .venv/bin/python bajic.py rtl --waves sim.fst   # to start with waves 
 
 ## Usage
 ![Project Screenshot](images/ex_top.png)
