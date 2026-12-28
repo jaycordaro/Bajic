@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import model
 import netlist
-import sv_viewer
+import bajic
 import yosys_link
 from netlist import Netlist
 
@@ -221,7 +221,7 @@ def test_can_stand_alone(tmp_path):
 def window(app, monkeypatch):
     told = []
     monkeypatch.setattr(QMessageBox, "information", lambda *a: told.append(a[1:]))
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.told = told
     w.show()
     yield w

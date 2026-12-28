@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 import estimate
 import model
-import sv_viewer
+import bajic
 import yosys_link
 from source_index import SourceIndex
 
@@ -73,7 +73,7 @@ def window(app, monkeypatch):
     told = []
     for kind in ("information", "warning"):
         monkeypatch.setattr(QMessageBox, kind, lambda *a: told.append(a[1:]))
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.told = told
     w.show()
     yield w

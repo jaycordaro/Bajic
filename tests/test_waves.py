@@ -6,7 +6,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import model
-import sv_viewer
+import bajic
 import waves
 
 RTL = """
@@ -202,7 +202,7 @@ def test_a_file_that_is_still_being_written(tmp_path):
 
 @pytest.fixture
 def window(app, files):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open([str(files / "rtl")]) and w.open_waves(str(files / "t.vcd"))
     app.processEvents()
@@ -352,7 +352,7 @@ def test_unusable_file_leaves_things_alone(window, files, monkeypatch):
 
 
 def test_waves_without_a_design(app, files):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open_waves(str(files / "t.vcd"))
     w.grab()

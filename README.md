@@ -1,11 +1,13 @@
-# SV Viewer
+# Bajic
+
+An RTL viewer and debugger for SystemVerilog, in homage to Isidor Bajić, following the tradition of naming RTL debugging tools after late Romantic Era composers.
 
 Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals are the wires between them.  Functions similar to Synopsys Verdi.  
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-    .venv/bin/python sv_viewer.py examples/soc          # a folder
-    .venv/bin/python sv_viewer.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
-    .venv/bin/python sv_viewer.py rtl --waves sim.fst   # with what a simulation recorded
+    .venv/bin/python bajic.py examples/soc          # a folder
+    .venv/bin/python bajic.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
+    .venv/bin/python bajic.py rtl --waves sim.fst   # with what a simulation recorded
 
 ## Usage
 ![Project Screenshot](images/ex_top.png)
@@ -91,7 +93,7 @@ The panel at the bottom has four tabs. "Console" in the toolbar (Cmd+Shift+M) sh
 
 A schematic of a module may be viewed by right clicking the mouse and selecting 'Show schematic' 
 This requires [Yosys](https://github.com/YosysHQ/yosys) 0.67 or later: `pip install yowasp-yosys` in the
-viewer's environment or in a `.venv` beside `sv_viewer.py`, or a `yosys` on the path. `$YOSYS` can name another one.
+viewer's environment or in a `.venv` beside `bajic.py`, or a `yosys` on the path. `$YOSYS` can name another one.
 
 "Show schematic" compiles the module as it is used in the design, with its parameters. Registers and
 memories are green, operators yellow. Click one to see its code.
@@ -263,7 +265,7 @@ plane tab from RTL.
 - `source_index.py` finds what a name in the source stands for
 - `search.py` finds names
 - `nav_view.py` is the panel with the tree
-- `sv_viewer.py` is the window
+- `bajic.py` is the window
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel

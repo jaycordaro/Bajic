@@ -8,7 +8,7 @@ from PyQt6.QtTest import QTest
 
 import active
 import model
-import sv_viewer
+import bajic
 import tracing
 import waves
 from flow import MAX_SELF, Flow
@@ -160,7 +160,7 @@ def test_an_expression_in_a_port_connection(tmp_path):
 
 @pytest.fixture
 def window(app):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.resize(1400, 900)
     w.show()
     assert w.open([str(DATA / "pipe.sv")]) and w.open_waves(str(DATA / "pipe.vcd"))

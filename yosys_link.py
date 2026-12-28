@@ -25,7 +25,7 @@ NOT_FOUND = """This needs Yosys 0.67 or later. Either install it in the Python t
 
     "{python}" -m pip install yowasp-yosys
 
-or in a .venv folder beside sv_viewer.py, or install Yosys itself (for example: brew install yosys). $YOSYS can name the program to use.""".format(python=sys.executable)
+or in a .venv folder beside bajic.py, or install Yosys itself (for example: brew install yosys). $YOSYS can name the program to use.""".format(python=sys.executable)
 
 # Registers with their enables and resets, constants removed, and each memory as one cell. This is
 # `opt` without opt_merge, which would draw two registers that hold the same value as one.

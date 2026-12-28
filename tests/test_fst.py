@@ -8,7 +8,7 @@ import pytest
 
 import fst
 import model
-import sv_viewer
+import bajic
 import waves
 
 DATA = Path(__file__).parent / "data"
@@ -157,7 +157,7 @@ def test_moving_through_blocks(kept, monkeypatch):
 def test_drawing_when_zoomed_out(app, monkeypatch):
     """What is drawn covers the same time, whether blocks are looked into or not."""
     monkeypatch.setattr(fst._File, "_read_pauses", lambda *a: None)          # they are read whole
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.resize(1200, 800)
     w.show()
     assert w.open([str(DATA / "mix.sv")]) and w.open_waves(str(DATA / "mix_zlib.fst"))
@@ -275,10 +275,10 @@ def test_places_of_the_changes():
 
 def test_in_the_window(app, tmp_path, monkeypatch):
     shown = []
-    monkeypatch.setattr(sv_viewer.QMessageBox, "warning", lambda *a: shown.append(a[2]))
+    monkeypatch.setattr(bajic.QMessageBox, "warning", lambda *a: shown.append(a[2]))
     f = tmp_path / "mix.fst"
     shutil.copy(DATA / "mix_zlib.fst", f)
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open([str(DATA / "mix.sv")]) and w.open_waves(str(f))
     body = w.design.tops[0].symbol.body

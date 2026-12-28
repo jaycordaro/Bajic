@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import asm_link
 import model
-import sv_viewer
+import bajic
 
 FSM = """`include "last.svh"
 module fsm import p::*; #(parameter int STEP = 1, parameter int UNUSED = 5) (input logic clk, rst_n, go, input logic [W-1:0] a,
@@ -43,7 +43,7 @@ def design(tmp_path):
 
 @pytest.fixture
 def window(app, design):
-    w = sv_viewer.Window(defines=["END_VALUE=7"])
+    w = bajic.Window(defines=["END_VALUE=7"])
     w.show()
     assert w.open([str(design)])
     app.processEvents()
@@ -85,7 +85,7 @@ needs_asm2rtl = pytest.mark.skipif(asm_link.find() is None, reason="asm2rtl is n
 def choose(window, name, monkeypatch):
     """Pick the menu entry; return the commands launched and the messages shown."""
     launched, shown = [], []
-    monkeypatch.setattr(sv_viewer.QProcess, "startDetached",
+    monkeypatch.setattr(bajic.QProcess, "startDetached",
                         staticmethod(lambda *a: launched.append(a)))
     monkeypatch.setattr(QMessageBox, "information", lambda *a: shown.append(a[2]))
     menu = window.diagram.menu_for(box(window, name))

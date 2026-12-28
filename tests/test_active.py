@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QMenu
 
 import active
 import model
-import sv_viewer
+import bajic
 import tracing
 import waves
 
@@ -167,7 +167,7 @@ def test_a_delayed_assignment(files):
 
 @pytest.fixture
 def window(app, files):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open([str(files / "rtl")]) and w.open_waves(str(files / "t.vcd"))
     app.processEvents()
