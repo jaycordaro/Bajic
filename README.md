@@ -16,14 +16,18 @@ To install:
 
 If you want to use the schematic view and gate and area estimates feature, install yosys if you
 have not already:
+```bash 
     pip install yowasp-yosys
+```
+    
 
 After installation
+```bash
     .venv/bin/python bajic.py # start up without any design, load it later inside the tool
     .venv/bin/python bajic.py examples/soc          # a folder
     .venv/bin/python bajic.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
     .venv/bin/python bajic.py rtl --waves sim.fst   # to start with waves 
-
+```
 ## Usage
 The image below shows the toy soc design in '/examples/soc'. 
 ![Project Screenshot](images/ex_top.png)
