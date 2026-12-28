@@ -6,7 +6,7 @@ Bajić is a browser and debugging environment for SystemVerilog.  It is named in
 Isidor Bajić, in the tradition of naming RTL debugging tools after late Romantic Era composers.
 Besides RTL browsing and viewing the modules as block diagrams, tracing of drivers and loads,
 it offers schematic view (when yosys is installed) as well as gate estimates and area, 
-waveform viewing of .vcd or .fst files, and other functions.  With With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, FSMs can be viewed as ASM graphs.
+waveform viewing of .vcd or .fst files, and other functions.  With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, FSMs can be viewed as ASM graphs.
 
 To install: 
 ```bash 
@@ -17,22 +17,20 @@ To install:
 If you want to use the schematic view and gate and area estimates feature, install yosys if you
 have not already:
 ```bash 
-    pip install yowasp-yosys
+.venv/bin/pip install yowasp-yosys
 ```
-    
 
 After installation
 ```bash
-    .venv/bin/python bajic.py # start up without any design, load it later inside the tool
-    .venv/bin/python bajic.py examples/soc          # a folder
-    .venv/bin/python bajic.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
-    .venv/bin/python bajic.py rtl --waves sim.fst   # to start with waves 
+.venv/bin/python bajic.py # start up without any design, load it later inside the tool
+.venv/bin/python bajic.py examples/soc          # a folder
+.venv/bin/python bajic.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
+.venv/bin/python bajic.py rtl --waves sim.fst   # to start with waves 
 ```
 ## Usage
-The image below shows the toy soc design in '/examples/soc'. 
+The image below shows the toy soc design in 'examples/soc'. 
 ![Project Screenshot](images/ex_top.png)
 Each box represents a module in the toplevel.  The meaning for the different colors of the modules, and the action of left clicking modules with the different colors are shown in the table, below: 
-are shown in the table, below:
 | Box | Left Click |
 |---|---|
 | Blue: has submodules | goes down the hierarchy and shows the submodules |
