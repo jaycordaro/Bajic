@@ -29,6 +29,9 @@ _LIGHT.update({f"domain{i}": c for i, c in enumerate(
     ("#2f6fdb", "#c2388f", "#0f8f86", "#7a4fd0", "#a87900", "#3f8f2f", "#8a5a3c", "#4a6078"))})
 _DARK.update({f"domain{i}": c for i, c in enumerate(
     ("#6d9eeb", "#ee7fc0", "#45c4b8", "#b394f5", "#dcb440", "#86cf70", "#c79a7c", "#9db3cc"))})
+# The cursors in the waves.
+_LIGHT.update(cursor1=_LIGHT["hot"], cursor2="#857500", cursor3="#a61e6b")
+_DARK.update(cursor1=_DARK["hot"], cursor2="#d9cb4e", cursor3="#ff8cc6")
 DOMAINS = 8
 
 # How much a part of the design changes, from nothing to a lot.

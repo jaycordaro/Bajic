@@ -279,15 +279,16 @@ def test_lists_and_clicks(window):
     assert any("to the waves" in a.text() for a in menu.actions()) and len(menu.actions()) >= 4
 
 
-def test_marker_to_cursor(window):
+def test_between_cursors(window):
     window.open_waves(str(DATA / "busy.vcd"))
     window.activity_action.setChecked(True)
     view, whole = window.activity_view, window.activity
     view.part.setChecked(True)
     view.again.click()
-    assert window.activity is whole and "marker" in window.info.text()
-    window.waves.canvas.set_marker(100)
+    assert window.activity is whole and "Cursor 2" in window.info.text()
     window.waves.canvas.set_cursor(200)
+    window.waves.canvas.select_cursor(1)
+    window.waves.canvas.set_cursor(100)
     view.again.click()
     assert (window.activity.start, window.activity.end) == (100, 200)
     assert "100 ns to 200 ns" in view.title.text() or "100 s to 200 s" in view.title.text()

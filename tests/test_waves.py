@@ -1,12 +1,13 @@
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QPoint, QRectF, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import model
 import bajic
+import wave_view
 import waves
 
 RTL = """
@@ -293,9 +294,103 @@ def test_cursor_keys_and_mouse(window):
     assert c.cursor == 10
     QTest.mouseClick(c.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ShiftModifier,
                      QPoint(round(c._x(5)), 24 + 11))
-    assert c.marker == 5 and "50 ns from the marker" in window.waves.time.text()
+    assert c.cursors == [10, 5, None] and c.active == 1 and c.cursor == 5
     QTest.keyClick(c, Qt.Key.Key_Backspace)
     assert paths(window) == ["top.d", "top.q"] and window.here.path == "top"
+
+
+def test_place_and_remove_cursors(window):
+    view, c = window.waves, window.waves.canvas
+    first, second, third = view.cursor_buttons
+
+    def click(button):
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        QApplication.processEvents()
+    assert first.isChecked() and second.text() == "+ Cursor 2" and not view.drop.isEnabled()
+    c.set_cursor(10)
+    rows = c.top
+    click(second)                                        # starts at the selected one, with room for the time
+    assert c.cursors == [10, 10, None] and c.top > rows
+    assert second.isChecked() and not first.isChecked() and second.text() == "Cursor 2"
+    c.current = c.rows[0]
+    click(view.jogs[1])                                  # only the selected one moves
+    assert c.cursors == [10, 15, None] and "150 ns" in view.time.text()
+    QTest.mouseClick(c.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(round(c._x(20)), c.top + 11))
+    assert c.cursors == [10, 20, None]
+    click(third)
+    c.set_cursor(30)
+    click(first)
+    assert c.cursor == 10 and first.isChecked() and "100 ns" in view.time.text()
+    click(first)                                         # stays selected
+    assert first.isChecked()
+    # The label of a cursor selects it and drags it.
+    flag = dict(c._flags())[2].center().toPoint()
+    QTest.mousePress(c.viewport(), Qt.MouseButton.LeftButton, pos=flag)
+    assert c.active == 2 and c.cursor == 30
+    QTest.mouseMove(c.viewport(), QPoint(round(c._x(25)), 5))
+    QTest.mouseRelease(c.viewport(), Qt.MouseButton.LeftButton)
+    assert c.cursors == [10, 20, 25]
+    click(view.drop)                                     # the closest one is selected then
+    assert c.cursors == [10, 20, None] and c.active == 1
+    QTest.keyClick(c, Qt.Key.Key_1)
+    assert c.active == 0
+    window.open_waves(window.dump.path)                  # the same file keeps them
+    assert c.cursors == [10, 20, None]
+    click(view.drop)
+    click(view.drop)
+    assert c.cursors == [None, 20, None] and c.top == rows and not view.drop.isEnabled()
+    window.close_waves()
+    assert c.cursors == [None] * 3 and not first.isEnabled()
+
+
+def test_times_between_cursors(window, monkeypatch):
+    c = window.waves.canvas
+    drawn = []
+
+    class Painter(wave_view.QPainter):
+        def drawText(self, *args):
+            drawn.append((args[-1], args[0]))
+            super().drawText(*args)
+    monkeypatch.setattr(wave_view, "QPainter", Painter)
+
+    def boxes():
+        drawn.clear()
+        c.grab()
+        return {t: r for t, r in drawn if isinstance(r, QRectF) and r.top() == wave_view.RULER + 2}
+    c.cursors = [30, 5, 20]                              # in order of time, not of number
+    c._layout()
+    found = boxes()
+    assert list(found) == ["150 ns", "100 ns"]
+    assert abs(found["150 ns"].center().x() - (c._x(5) + c._x(20)) / 2) < 1
+    c.cursors = [10, 11, 12]                             # too close for the boxes: side by side
+    a, b = [r for t, r in (boxes(), drawn)[1] if t == "10 ns" and isinstance(r, QRectF)]
+    assert a.right() < b.left()
+    c.cursors = [5, 5, None]                             # at the same time: both labels, no box
+    assert not boxes()
+    one, two = (r for _, r in c._flags())
+    assert one.right() < two.left()
+
+
+def test_jog(window):
+    c, said = window.waves.canvas, []
+    c.said.connect(said.append)
+    c.current = None
+    c.step(True)
+    assert "Click a signal" in said.pop() and "Click a signal" in window.info.text()
+    c.current = row = c.rows[0]
+    c.set_cursor(window.dump.end)
+    c.step(True)
+    assert said == [f"{row.path} does not change after the cursor"]
+    # A value that is recorded again is no change.
+    wave = waves.Wave(1)
+    wave.times, wave.values = [0, 5, 10, 15, 20], [b"0", b"1", b"1", b"0", b"0"]
+    c.current = wave_view.Row("x", waves.Signal("x", wave))
+    c.set_cursor(0)
+    there = []
+    for forward in (True, True, True, False, False):
+        c.step(forward)
+        there.append(c.cursor)
+    assert there == [5, 15, 15, 5, 0]
 
 
 def test_zoom_keeps_the_place(window):

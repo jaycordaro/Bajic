@@ -106,6 +106,7 @@ class Window(QMainWindow):
         self.waves.scope_wanted.connect(self.choose_scope)
         self.waves.close_wanted.connect(self.close_waves)
         self.waves.canvas.chosen.connect(self.show_row)
+        self.waves.canvas.said.connect(lambda text: self.info.setText(html.escape(text)))
         self.waves.canvas.driver_wanted.connect(self._row_driver)
         self.waves.canvas.flow_wanted.connect(self._row_flow)
         self.waves.moved.connect(self._show_values)
@@ -1184,12 +1185,12 @@ class Window(QMainWindow):
         """Read how much each signal changes. Returns whether that is known now."""
         start = end = None
         if self.activity_view.part.isChecked():
-            marker = self.waves.canvas.marker
-            if marker is None or marker == self.waves.cursor:
-                self.info.setText("Set a marker in the waves first, with Shift+click: "
-                                  "the time between it and the cursor counts")
+            times = self.waves.canvas.cursors[:2]
+            if None in times or times[0] == times[1]:
+                self.info.setText("Place Cursor 1 and Cursor 2 in the waves first: "
+                                  "the time between them counts")
                 return False
-            start, end = sorted((marker, self.waves.cursor))
+            start, end = sorted(times)
         dialog = QProgressDialog("Reading how much signals change", "Cancel", 0, 100, self)
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.setMinimumDuration(500)

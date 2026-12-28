@@ -168,9 +168,14 @@ the source show the values at its cursor.
 
 - Right-click a wire, a pin, a port or a name in the source and choose "Add … to the waves"; on a box this
   adds its ports. An interface or an array adds each of its signals, an array at most 64.
-- Click in the waves to set the cursor; it snaps to a change close by. Shift+click sets a marker, and the
-  panel shows the time between them. The left and right arrow keys go to the previous and next change of the
-  selected signal.
+- Click in the waves to move the cursor; it snaps to a change close by.
+- "⇤" and "⇥", or the left and right arrow keys, jog the cursor to the previous and next change of the highlighted
+  signal. Click a signal to highlight it.
+- "+ Cursor 2" and "+ Cursor 3" place more cursors. One of them is selected: clicks and jogging move that one, and the
+  diagram and the source show its values. A new one starts at the selected one, so jog to measure from one change to
+  the next. The time between neighbours is in a box below the ruler.
+- Select a cursor with its button, its label at the top, which can also be dragged, or the keys 1 to 3. "Remove" takes the
+  selected one away. Shift+click places the next cursor right there.
 - `0→1` means that the signal changes at the cursor: the value before and after it. At a clock edge, the
   values before it are what the registers read.
 - "Trace active driver" goes to the code that gave a signal its value. See below.
@@ -292,7 +297,7 @@ toggles first; click one to see only its signals. There are three lists:
 for all of it may be better than many small ones.
 
 Click a signal to go to its code. Right-click it to add it to the waves or to trace it. To leave out the reset, or to look at
-one operation, click in the waves for the start, Shift+click for the end, tick "From marker to cursor" and press "Update".
+one operation, place Cursor 1 and Cursor 2 in the waves around it, tick "Between cursors 1 and 2" and press "Update".
 
 - It is about one recording: a signal that never changes in it may do so in another test.
 - "Could save" counts clock edges times register bits. It is not power: that also depends on cells, wires and the
