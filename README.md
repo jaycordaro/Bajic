@@ -243,7 +243,8 @@ Memories are not recorded in most files; the trace then names the element that w
 
 "Clock domains" in the toolbar (Cmd+Shift+K) colours every box by the clock of the registers in it: one colour for
 one clock, stripes for several, grey for none. In a schematic each register has the colour of its clock. Clock wires
-have it too, and a legend names the clocks.
+have it too, and a legend names the clocks. "Back to standard colours" in the legend, or the same button again, turns
+it off.
 
 A clock is followed back through ports, buffers and clock gates to where it starts, so a gated clock is still the
 same clock. The output of a divider, of a clock mux or of an instance without source is a clock of its own, and the
@@ -273,7 +274,8 @@ This looks at the structure only, so it helps in a review but does not replace a
 ## Activity
 
 "Activity" in the toolbar (Cmd+Shift+A) reads how much every signal changes in the open recording. It colours the
-diagram from grey, where nothing changes, to dark purple. The Activity tab lists the instances, the ones with the most
+diagram from grey, where nothing changes, to dark purple; "Back to standard colours" in the legend, or the same
+button again, turns that off. The Activity tab lists the instances, the ones with the most
 toggles first; click one to see only its signals. There are three lists:
 
 - **Never change**: signals that never go from 0 to 1 or back, and the value they have. "Look at these first" are

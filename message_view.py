@@ -29,6 +29,8 @@ class Status(QLabel):
 
 
 class MessageView(QTabWidget):
+    cleared = pyqtSignal(object)              # the tab that was emptied
+
     def __init__(self, font, colors, waves, flow, clocks, activity):
         super().__init__()
         self.colors, self._last = colors, None
@@ -66,6 +68,7 @@ class MessageView(QTabWidget):
     def _clear(self):
         self.currentWidget().clear()
         self._last = None
+        self.cleared.emit(self.currentWidget())
 
     def log(self, text, details=(), error=False):
         """Add a line with the time to the console, and `details` indented below it."""

@@ -125,6 +125,7 @@ class Window(QMainWindow):
         self.activity_view.fill_menu = self._activity_menu
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
                                     self.flow_view, self.clock_view, self.activity_view)
+        self.messages.cleared.connect(self._cleared)
         self.traces = self.messages.traces
         self.traces.chosen.connect(self.show_hit)
         self.estimate_view = EstimateView()
@@ -159,6 +160,7 @@ class Window(QMainWindow):
         self.diagram.schematic_wanted.connect(lambda box: self.show_schematic(box.target))
         self.diagram.estimate_wanted.connect(lambda box: self.show_estimate(box.target))
         self.diagram.logic_wanted.connect(self._net_logic)
+        self.diagram.plain_wanted.connect(self.show_plain)
         self.compiler = yosys_link.Compiler(self)
         self.compiler.done.connect(self._compiled)
         self.compiler.failed.connect(self._not_compiled)
@@ -1081,6 +1083,18 @@ class Window(QMainWindow):
             self._find_clocks()
             self.messages.open(self.clock_view)
         self._color_domains()
+
+    def show_plain(self):
+        """The usual colours of the diagram again."""
+        self.domains_action.setChecked(False)
+        self.activity_action.setChecked(False)
+
+    def _cleared(self, tab):
+        """An emptied tab does not go on colouring the diagram."""
+        if tab is self.clock_view:
+            self.domains_action.setChecked(False)
+        elif tab is self.activity_view:
+            self.activity_action.setChecked(False)
 
     def _want_clocks(self):
         """From the button in the tab, which is also there after the tab was emptied."""

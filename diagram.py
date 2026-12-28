@@ -318,6 +318,7 @@ class Diagram(QGraphicsView):
     schematic_wanted = pyqtSignal(object)     # Box, from the context menu
     estimate_wanted = pyqtSignal(object)      # Box, from the context menu
     logic_wanted = pyqtSignal(object)         # Net, from the context menu
+    plain_wanted = pyqtSignal()               # the usual colours again
     message = pyqtSignal(str)
 
     def __init__(self, colors):
@@ -337,8 +338,9 @@ class Diagram(QGraphicsView):
         self.symbols = True                       # draw cells as gates, where possible
         self._press = None
         self._fitted = True
-        self.legend = QLabel(self.viewport())     # names of the clocks shown
-        self.legend.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.legend = QLabel(self.viewport())     # what the colours mean, and the way back from them
+        self.legend.setCursor(Qt.CursorShape.ArrowCursor)
+        self.legend.linkActivated.connect(lambda _: self.plain_wanted.emit())
         self.legend.move(10, 8)
         self.legend.hide()
 
@@ -468,9 +470,10 @@ class Diagram(QGraphicsView):
         back = self.colors["canvas"]
         self.legend.setStyleSheet(f"background: {back.name()}; color: {self.colors['text'].name()}; "
                                   f"border: 1px solid {self.colors['port'].name()}; padding: 4px 8px;")
+        rows.append(f'<a href="plain" style="color:{self.colors["value"].name()}">Back to standard colours</a>')
         self.legend.setText("<br>".join(rows))
         self.legend.adjustSize()
-        self.legend.setVisible(bool(rows))
+        self.legend.setVisible(of_box is not None)
 
     # ---- selection
     def select(self, box_id):

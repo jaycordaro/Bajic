@@ -1,7 +1,9 @@
 from pathlib import Path
 
 import pytest
-from PyQt6.QtWidgets import QMenu
+from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QMenu
 
 import bajic
 import model
@@ -215,6 +217,38 @@ def test_button_and_colours(window):
     assert all(i.domains is None for i in window.diagram.boxes)
     window.close_waves()
     assert not window.activity_action.isEnabled() and view.pages.currentIndex() == 0
+
+
+def test_back_to_standard_colours(window):
+    window.open_waves(str(DATA / "busy.vcd"))
+    window.go(window.design.find("tb.dut"))
+    diagram = window.diagram
+
+    def picture():                                       # at the same size each time
+        window.messages.hide()
+        QApplication.processEvents()
+        return diagram.grab().toImage()
+    before = picture()
+
+    def click_link():
+        legend = diagram.legend
+        assert not legend.isHidden() and "Back to standard colours" in legend.text()
+        QTest.mouseClick(legend, Qt.MouseButton.LeftButton, pos=QPoint(40, legend.height() - 14))
+        QApplication.processEvents()
+
+    for action in (window.domains_action, window.activity_action):
+        action.setChecked(True)
+        assert picture() != before                       # the way back does not need the panel
+        click_link()
+        assert not action.isChecked() and picture() == before
+        action.setChecked(True)
+        window.messages._clear()                         # its tab
+        assert not action.isChecked() and picture() == before
+    # Emptying another tab changes nothing.
+    window.activity_action.setChecked(True)
+    window.messages.open(window.messages.console)
+    window.messages._clear()
+    assert window.activity_action.isChecked()
 
 
 def test_lists_and_clicks(window):
