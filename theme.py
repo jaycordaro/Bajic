@@ -20,7 +20,9 @@ _DARK = dict(
 
 
 for _c in (_LIGHT, _DARK):        # the parts of a schematic
-    _c.update(reg=_c["rtl"], reg_edge=_c["rtl_edge"], gate=_c["logic"], gate_edge=_c["logic_edge"])
+    _c.update(reg=_c["rtl"], reg_edge=_c["rtl_edge"], gate=_c["logic"], gate_edge=_c["logic_edge"],
+              end=_c["unresolved"], end_edge=_c["unresolved_edge"],       # and of a flow
+              origin=_c["bad_fill"], origin_edge=_c["bad"])
 
 
 def colors(palette):

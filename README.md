@@ -1,11 +1,15 @@
-# SV Viewer
+# Bajic
+
+![Bajić: open-source RTL analysis, design and debugging tool](images/logo.png)
+
+An RTL viewer and debugger for SystemVerilog, in homage to Isidor Bajić, following the tradition of naming RTL debugging tools after late Romantic Era composers.
 
 Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals are the wires between them.  Functions similar to Synopsys Verdi.  
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-    .venv/bin/python sv_viewer.py examples/soc          # a folder
-    .venv/bin/python sv_viewer.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
-    .venv/bin/python sv_viewer.py rtl --waves sim.vcd   # with what a simulation recorded
+    .venv/bin/python bajic.py examples/soc          # a folder
+    .venv/bin/python bajic.py rtl.f -D SYNTHESIS    # a .f file list; -I adds an include folder
+    .venv/bin/python bajic.py rtl --waves sim.fst   # with what a simulation recorded
 
 ## Usage
 ![Project Screenshot](images/ex_top.png)
@@ -28,7 +32,7 @@ have somewhere to go.
 - With Yosys installed, right-click a box and choose "Show schematic" for the registers, muxes and
   operators inside, or a signal and "Show the logic around" it. See below.
 - With Yosys, "Show estimates" on a box tells how large and how deep the module is. See below.
-- Open the VCD file of a simulation with "Waves" to see signals over time, and their values beside the
+- Open the FST or VCD file of a simulation with "Waves" to see signals over time, and their values beside the
   wires and the code. See below.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
   "View as ASM + datapath" to open its state machine as a chart. See below.
@@ -69,13 +73,13 @@ returns. Earlier traces stay in the list; click the signal itself for its declar
 
 ## Trace list and console
 
-The panel at the bottom has three tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
+The panel at the bottom has four tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
 
 - "Trace" keeps the last 200 traces, each with the places it found. With an active driver it also shows
   the value and the time. Cmd+R looks up where the lines are now; those that are gone turn grey.
 - "Console" logs, with the time, what was opened and shown, every trace with its results, what Yosys did,
   and all messages and errors. Select text to copy it.
-- "Waves" shows what a simulation recorded. See below.
+- "Waves" shows what a simulation recorded, and "Flow" how a value came about. See below.
 
 ## From the source to the diagram
 
@@ -91,7 +95,7 @@ The panel at the bottom has three tabs. "Console" in the toolbar (Cmd+Shift+M) s
 
 A schematic of a module may be viewed by right clicking the mouse and selecting 'Show schematic' 
 This requires [Yosys](https://github.com/YosysHQ/yosys) 0.67 or later: `pip install yowasp-yosys` in the
-viewer's environment or in a `.venv` beside `sv_viewer.py`, or a `yosys` on the path. `$YOSYS` can name another one.
+viewer's environment or in a `.venv` beside `bajic.py`, or a `yosys` on the path. `$YOSYS` can name another one.
 
 "Show schematic" compiles the module as it is used in the design, with its parameters. Registers and
 memories are green, operators yellow. Click one to see its code.
@@ -156,7 +160,7 @@ of each there are, and the depth in cells.
 
 ## Waves
 
-"Waves" in the toolbar (Cmd+Shift+W), or `--waves sim.vcd` when starting, opens a VCD file that a simulation
+"Waves" in the toolbar (Cmd+Shift+W), or `--waves sim.fst` when starting, opens an FST or VCD file that a simulation
 recorded with `$dumpfile` and `$dumpvars`. The Waves tab at the bottom shows signals over time. The diagram and
 the source show the values at its cursor.
 
@@ -173,10 +177,16 @@ the source show the values at its cursor.
 - Right-click a signal for hexadecimal, decimal or binary, or to draw it as a curve. Enums show their names.
 - The design is found below the testbench by its signal names. The panel says where: "soc_top is tb.dut". If
   that is wrong, set it in the panel's menu.
-- Cmd+R reads the source again, and the VCD file if it has changed. The panel says when the source is newer.
+- Cmd+R reads the source again, and the recording if it has changed. The panel says when the source is newer.
 - A wire that stands for several instances, or for some bits of a signal, shows no value.
-- Only VCD is read. Convert FST with `fst2vcd` from GTKWave; FSDB, WLF and other formats belong to their
-  simulators. The whole file is kept in memory, about 6 times its size: record less of a long simulation.
+- For a long simulation, record FST: `vvp sim.vvp -fst` with Icarus Verilog, `--trace-fst` with Verilator. The
+  file is far smaller than VCD, and the viewer reads only the signals and the stretch of time it shows. A VCD file
+  is read whole, and takes several times its size in memory.
+- In a long FST file, a signal that changes very often is drawn as a solid band when zoomed far out, even if it
+  pauses in between; a curve then only has a few of its values. Zoom in to see it exactly.
+- An FST file can be opened while the simulation is still running, or after it was stopped, as long as the
+  `.fst.hier` file is next to it. It shows what was written so far; Cmd+R gets the rest.
+- FSDB, WLF and other formats belong to their simulators and are not read.
 - Changes within one time step are not kept; the last value counts.
 
 ### Active driver
@@ -196,6 +206,36 @@ The result is also added to the Trace tab, which opens if there is more than one
   be newer than the simulation, or something outside the design forced the signal.
 - Clocked code is assumed to read the values from just before the edge.
 - Memories and other unpacked arrays are not traced this way.
+
+### Trace back through time
+
+"Trace … back through time", or T in the waves, shows how a signal got its value at the cursor: the code that
+wrote it, what that code read, the code that wrote that, and so on, through registers, logic and ports. The Flow
+tab draws one box for each value, with time running from left to right.
+
+- Green is a register, yellow is logic, grey is where the trace ends: an input of the design, a constant, code
+  that cannot be run. A box shows the value before and after the change, when it changed, and what was read.
+- Click a box to see its code, with the values in the source at the time the code ran.
+- Conditions and indexes start with "if". They are followed only where no data was read, as in
+  `if (count == 9) done <= 1`. Conditions that could have changed the value but were not met count too, as when
+  a signal goes back to its default. Right-click a box and choose "Follow all its inputs" for the rest.
+- "Further back" continues where the trace stopped: after about 30 values, or after three steps of a counter.
+- Registers are assumed to read the values from just before the clock edge.
+- The Trace tab and the console keep the list of steps.
+
+### Where an X comes from
+
+"Trace the origin of X", or X in the waves, follows only the bits that are X or Z, back to where they start, and
+goes to that line. If the signal is not X at the cursor, the nearest time when it is counts. Red boxes are
+origins. The cause can be:
+
+- a register that was never written, or that only depends on its own old value because it has no reset
+- drivers that give different values, no driver that is on, or no driver at all
+- a port that is not connected, or an X from outside the design
+- code that assigns X itself, or an X that the code does not explain, such as a `force`
+
+An `if` with an X as its condition takes the else branch, as in simulation, so an X can end there unnoticed.
+Memories are not recorded in most files; the trace then names the element that was read.
 
 ## View as ASM + datapath
 
@@ -227,12 +267,21 @@ plane tab from RTL.
 - `source_index.py` finds what a name in the source stands for
 - `search.py` finds names
 - `nav_view.py` is the panel with the tree
-- `sv_viewer.py` is the window
+- `bajic.py` is the window
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
-- `waves.py` reads VCD files and finds the design in them, and `wave_view.py` is their tab
+- `waves.py` reads VCD files and finds the design in a recording, `fst.py` reads FST files, and `wave_view.py` is
+  their tab
 - `active.py` finds the active driver by running code with recorded values
+- `flow.py` repeats that back through time, and `flow_view.py` draws it
 - `liberty.py` reads cell libraries for the estimates
 
 Tests: `python -m pytest tests` (needs pytest).
+
+## License
+
+Copyright 2026 Jay Cordaro. Bajic is under the [Apache License 2.0](LICENSE).
+
+It uses PyQt6, which has its own license: GPLv3, or a commercial one. This matters if you pass Bajic on together
+with PyQt6.

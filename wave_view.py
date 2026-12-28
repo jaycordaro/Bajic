@@ -24,7 +24,6 @@ class Row:
     base: str = ""           # path of the symbol it belongs to: an array, an interface or itself
     radix: str = ""
     curve: bool = False
-    numbers: list = None     # the values of a curve, once needed
 
     @property
     def height(self):
@@ -35,6 +34,7 @@ class WaveCanvas(QAbstractScrollArea):
     cursor_moved = pyqtSignal()
     chosen = pyqtSignal(object)               # Row, double-clicked
     driver_wanted = pyqtSignal(object)        # Row
+    flow_wanted = pyqtSignal(object, bool)    # Row, and whether to look for the origin of an X
 
     def __init__(self, colors):
         super().__init__()
@@ -303,6 +303,8 @@ class WaveCanvas(QAbstractScrollArea):
             self.zoom(0.5)
         elif key == Qt.Key.Key_D and self.current and self.current.signal:
             self.driver_wanted.emit(self.current)
+        elif key in (Qt.Key.Key_T, Qt.Key.Key_X) and self.current and self.current.signal:
+            self.flow_wanted.emit(self.current, key == Qt.Key.Key_X)
         elif key == Qt.Key.Key_F:
             self.fit()
         else:
@@ -327,6 +329,9 @@ class WaveCanvas(QAbstractScrollArea):
         if row.signal:
             wave = row.signal.wave
             menu.addAction("Trace active driver (D)", lambda: self.driver_wanted.emit(row))
+            menu.addAction("Trace back through time (T)", lambda: self.flow_wanted.emit(row, False))
+            if not wave.real:
+                menu.addAction("Trace the origin of X (X)", lambda: self.flow_wanted.emit(row, True))
             if not wave.real and wave.width > 1:
                 menu.addSeparator()
                 for text, radix in RADIXES:
@@ -344,7 +349,6 @@ class WaveCanvas(QAbstractScrollArea):
 
     def set_radix(self, row, radix):
         row.radix = row.signal.radix = radix
-        row.numbers = None
         self.viewport().update()
 
     def set_curve(self, row, on):
@@ -393,7 +397,7 @@ class WaveCanvas(QAbstractScrollArea):
             p.drawText(QRectF(0, RULER, w, h - RULER), Qt.AlignmentFlag.AlignCenter,
                        "Right-click a wire, a box or a name in the source and choose "
                        "“Add to the waves”" if self.dump else
-                       "Open the VCD file of a simulation to see its signals here")
+                       "Open the VCD or FST file of a simulation to see its signals here")
 
     def _ticks(self, p, w, h):
         """Draw the vertical lines; returns (x, text) for the ruler."""
@@ -435,23 +439,26 @@ class WaveCanvas(QAbstractScrollArea):
 
     def _pieces(self, wave, w):
         """(x1, x2, first value, last value): one value each, or many that are too close to draw."""
-        times, i = wave.times, max(wave.index(self.start), 0)
-        end = min(self._x(self.dump.end), w)
-        if not times:
-            return
-        x = max(self._x(times[i]), self._left() - 2)
-        while i < len(times) and x < end:
-            to = self._x(times[i + 1]) if i + 1 < len(times) else end
-            if to - x >= 3:
-                yield x, min(to, w + 2), i, i
-                i, x = i + 1, to
-            else:                                # skip ahead to what is 3 pixels further on
-                last = max(wave.index(self._time(x + 3)), i)
-                yield x, x + 3, i, last
-                if last == i:
-                    i, x = i + 1, max(to, x)
-                else:
-                    i, x = last, x + 3
+        for start, end, i, last in wave.stretches(self.start, self.dump.end, self.per):
+            x, stop = max(self._x(start), self._left() - 2), min(self._x(end), w + 2)
+            if x >= w:
+                return
+            if last is not None:
+                yield x, stop, i, last
+                continue
+            while i is not None and x < min(stop, w):
+                after = wave.next(i)
+                to = min(self._x(wave.time(after)), stop) if after is not None else stop
+                if to - x >= 3:
+                    yield x, to, i, i
+                    i, x = after, to
+                else:                            # skip ahead to what is 3 pixels further on
+                    last = max(wave.index(min(self._time(x + 3), end)), i)
+                    yield x, min(x + 3, stop), i, last
+                    if last == i:
+                        i, x = after, max(to, x)
+                    else:
+                        i, x = last, x + 3
 
     def _paint_wave(self, p, row, y, w):
         if row.curve:
@@ -499,11 +506,9 @@ class WaveCanvas(QAbstractScrollArea):
                                                    to - from_))
 
     def _paint_curve(self, p, row, y, w):
-        if row.numbers is None:
-            row.numbers = row.signal.numbers()
-        numbers, pieces = row.numbers, []
+        pieces = []
         for x1, x2, first, last in self._pieces(row.signal.wave, w):
-            known = [n for n in numbers[first:last + 1] if n is not None]
+            known = [n for n in row.signal.numbers(first, last) if n is not None]
             pieces.append((x1, x2, min(known), max(known), known[0], known[-1]) if known
                           else (x1, x2) + (None,) * 4)
         lows = [a[2] for a in pieces if a[2] is not None]
@@ -549,7 +554,7 @@ class WaveView(QWidget):
         self.file = QToolButton(text="Waves ", autoRaise=True)
         self.file.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self.file)
-        menu.addAction("Open a VCD file…", self.open_wanted.emit)
+        menu.addAction("Open a recording…", self.open_wanted.emit)
         self._with_dump = [menu.addAction("Read the file again", self.reload_wanted.emit),
                            menu.addAction("Place of the design in the file…",
                                           self.scope_wanted.emit),
@@ -564,7 +569,7 @@ class WaveView(QWidget):
         self.annotate.toggled.connect(lambda _: self.moved.emit())
         bar = QHBoxLayout()
         bar.setContentsMargins(6, 3, 6, 3)
-        self.open = QPushButton("Open a VCD file…")      # in place of the menu, without a file
+        self.open = QPushButton("Open a VCD or FST file…")      # in place of the menu, without a file
         self.open.clicked.connect(lambda: self.open_wanted.emit())
         bar.addWidget(self.open)
         bar.addWidget(self.file)

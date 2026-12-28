@@ -7,7 +7,7 @@ from PyQt6.QtGui import QAction, QTextCursor
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
-import sv_viewer
+import bajic
 from layout import HEAD, ROW
 
 SOC = Path(__file__).resolve().parent.parent / "examples" / "soc"
@@ -15,7 +15,7 @@ SOC = Path(__file__).resolve().parent.parent / "examples" / "soc"
 
 @pytest.fixture
 def window(app):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open([str(SOC)])
     app.processEvents()

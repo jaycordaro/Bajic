@@ -6,7 +6,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 import model
-import sv_viewer
+import bajic
 import waves
 
 RTL = """
@@ -146,15 +146,15 @@ def test_several_signals_of_one_symbol(link):
 
 def test_radix_and_numbers(link):
     [err] = find(link, "top.a.err")
-    assert err.numbers() == [0, -1]
+    assert err.numbers(0, 1) == [0, -1]
     for radix, text in ((waves.SIGNED, "-1"), (waves.UNSIGNED, "15"), (waves.BINARY, "1111")):
         err.radix = radix
         assert err.text(6) == text
-    assert find(link, "top.d")[0].numbers() == [None, 10, 255]
+    assert find(link, "top.d")[0].numbers(0, 2) == [None, 10, 255]
     assert waves.show("0000x1xxzzzz") == "0Xz"
     assert waves.show("xxxxx") == "xx" and waves.show("10x", waves.UNSIGNED) == "X"
     level = link.dump.root.scopes["tb"].vars["level"][None]
-    assert waves.Signal("level", level).numbers() == [1.5]
+    assert waves.Signal("level", level).numbers(0, 0) == [1.5]
 
 
 def test_times(link):
@@ -178,9 +178,9 @@ def test_changes_across_blocks(files, monkeypatch):
 
 
 def test_unusable_files(tmp_path):
-    f = tmp_path / "a.fst"
+    f = tmp_path / "a.fsdb"
     f.write_bytes(b"\0\1\2")
-    with pytest.raises(ValueError, match="fst2vcd"):
+    with pytest.raises(ValueError, match="convert the file"):
         waves.load(f)
     f = tmp_path / "a.vcd"
     f.write_text("$timescale 1ns $end $scope module t $end")
@@ -202,7 +202,7 @@ def test_a_file_that_is_still_being_written(tmp_path):
 
 @pytest.fixture
 def window(app, files):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open([str(files / "rtl")]) and w.open_waves(str(files / "t.vcd"))
     app.processEvents()
@@ -237,7 +237,7 @@ def test_values_beside_the_wires(window):
 
 def test_waves_are_a_tab(window):
     tabs = window.messages
-    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Trace", "Console", "Waves"]
+    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Trace", "Console", "Waves", "Flow"]
     window.toggle_waves()
     assert not tabs.isVisible()
     window.toggle_waves()
@@ -315,7 +315,7 @@ def test_curve_and_rows_that_changed(window):
     c.set_curve(row, True)
     c.set_radix(row, waves.UNSIGNED)
     c.grab()
-    assert row.numbers == [0, 15] and row.height > 22
+    assert row.signal.numbers(0, 1) == [0, 15] and row.height > 22
     window._add_waves([window.design.find("top").symbol.body.lookupName("mid")])
     c.set_curve(c.rows[-1], True)                                 # has unknown values
     c.grab()
@@ -348,11 +348,11 @@ def test_unusable_file_leaves_things_alone(window, files, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *a: said.append(a[-1]))
     (files / "bad.vcd").write_text("hello")
     assert not window.open_waves(str(files / "bad.vcd"))
-    assert said == ["bad.vcd is not a VCD file."] and len(window.waves.rows) == 3
+    assert said == ["bad.vcd is not a VCD or FST file."] and len(window.waves.rows) == 3
 
 
 def test_waves_without_a_design(app, files):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open_waves(str(files / "t.vcd"))
     w.grab()

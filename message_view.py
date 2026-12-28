@@ -1,4 +1,5 @@
-"""The panel at the bottom: the traces made so far, a log of everything that was done, and the waves."""
+"""The panel at the bottom: the traces made so far, a log of everything that was done, the waves,
+and the flow of a value through time."""
 import html
 import re
 from datetime import datetime
@@ -28,7 +29,7 @@ class Status(QLabel):
 
 
 class MessageView(QTabWidget):
-    def __init__(self, font, colors, waves):
+    def __init__(self, font, colors, waves, flow):
         super().__init__()
         self.colors, self._last = colors, None
         self.setDocumentMode(True)
@@ -44,6 +45,8 @@ class MessageView(QTabWidget):
         self.addTab(self.console, "Console")
         self.waves = waves
         self.addTab(waves, "Waves")
+        self.flow = flow
+        self.addTab(flow, "Flow")
         self.setCurrentWidget(self.console)
         corner = QWidget()
         row = QHBoxLayout(corner)

@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QApplication
 
 import model
 import search
-import sv_viewer
+import bajic
 
 SOC = Path(__file__).resolve().parent.parent / "examples" / "soc"
 
@@ -53,7 +53,7 @@ def test_limit(finder, monkeypatch):
 
 @pytest.fixture
 def window(app):
-    w = sv_viewer.Window()
+    w = bajic.Window()
     w.show()
     assert w.open([str(SOC)])
     app.processEvents()
