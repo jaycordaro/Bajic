@@ -97,7 +97,8 @@ The panel at the bottom has four tabs. "Console" in the toolbar (Cmd+Shift+M) sh
   the value and the time. Cmd+R looks up where the lines are now; those that are gone turn grey.
 - "Console" logs, with the time, what was opened and shown, every trace with its results, what Yosys did,
   and all messages and errors. Select text to copy it.
-- "Waves" shows what a simulation recorded, and "Flow" how a value came about. See below.
+- "Waves" shows what a simulation recorded, "Flow" how a value came about, and "Clocks" what goes from one clock to
+  another. See below.
 
 ## From the source to the diagram
 
@@ -255,6 +256,37 @@ origins. The cause can be:
 An `if` with an X as its condition takes the else branch, as in simulation, so an X can end there unnoticed.
 Memories are not recorded in most files; the trace then names the element that was read.
 
+## Clock domains
+
+"Clock domains" in the toolbar (Cmd+Shift+K) colours every box by the clock of the registers in it: one colour for
+one clock, stripes for several, grey for none. In a schematic each register has the colour of its clock. Clock wires
+have it too, and a legend names the clocks.
+
+A clock is followed back through ports, buffers and clock gates to where it starts, so a gated clock is still the
+same clock. The output of a divider, of a clock mux or of an instance without source is a clock of its own, and the
+list says what it is made from.
+
+The Clocks tab lists every place where a register samples a signal from another clock, the ones to look at first:
+
+| Mark | Meaning | Found |
+| --- | --- | --- |
+| ✕ | Nothing protects it | no synchronizer, only one register, the first stage of a synchronizer used early |
+| ! | Look at it | several bits synchronized one by one, logic before a synchronizer, the same bit synchronized twice, a reset released by another clock |
+| ≈ | Related clocks | one clock is made from the other, so timing tools can check it |
+| ✓ | Protected | synchronizers of two or more registers, Gray code, held data taken with a synchronized signal, asynchronous FIFO memories, reset synchronizers |
+
+Click a line to go to the register that samples the signal, or its first column for where the signal comes from.
+Inputs of the design that go through a synchronizer are listed as well.
+
+This looks at the structure only, so it helps in a review but does not replace a CDC sign-off tool:
+
+- ✓ means that the parts are there. Whether data is held long enough, or a pulse is wide enough, is not checked.
+- Inputs of the design have no clock, so one that is sampled without a synchronizer is not reported. The same goes
+  for a reset that comes from an input.
+- Different clock inputs count as unrelated, even if they come from the same source outside.
+- Paths that can never happen are listed too, for example through a mux that is always set the other way.
+- Crossings to or from code in a testbench (a top module without ports) are counted, but not listed.
+
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -294,6 +326,7 @@ plane tab from RTL.
 - `active.py` finds the active driver by running code with recorded values
 - `flow.py` repeats that back through time, and `flow_view.py` draws it
 - `liberty.py` reads cell libraries for the estimates
+- `clocks.py` finds clocks and what crosses between them, and `clock_view.py` lists them
 
 Tests: `python -m pytest tests` (needs pytest).
 
