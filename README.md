@@ -1,5 +1,7 @@
 # Bajic
 
+![Bajić: open-source RTL analysis, design and debugging tool](images/logo.png)
+
 An RTL viewer and debugger for SystemVerilog, in homage to Isidor Bajić, following the tradition of naming RTL debugging tools after late Romantic Era composers.
 
 Browse a SystemVerilog codebase as block diagrams: modules are boxes, signals are the wires between them.  Functions similar to Synopsys Verdi.  
@@ -276,3 +278,10 @@ plane tab from RTL.
 - `liberty.py` reads cell libraries for the estimates
 
 Tests: `python -m pytest tests` (needs pytest).
+
+## License
+
+Copyright 2026 Jay Cordaro. Bajic is under the [Apache License 2.0](LICENSE).
+
+It uses PyQt6, which has its own license: GPLv3, or a commercial one. This matters if you pass Bajic on together
+with PyQt6.
