@@ -137,13 +137,14 @@ class MessageView(QTabWidget):
         cursor.endEditBlock()
 
     # ---- tabs in their own window
-    def detach(self, tab):
-        """Give a tab its own window. Closing that puts the tab back."""
+    def detach(self, tab, geometry=None):
+        """Give a tab its own window, where its last one was or as `geometry` says. Closing that puts the
+        tab back."""
         if tab in self.away:
             return
         index = self.indexOf(tab)
         title = self.tabText(index)
-        geometry = self._places[tab][2] if tab in self._places else None
+        geometry = geometry or (self._places[tab][2] if tab in self._places else None)
         self._places[tab] = index, title, geometry
         window = self.away[tab] = _Window(f"{title} – Bajic", self.window_actions)
         window.closing.connect(lambda: self.attach(tab))
@@ -172,6 +173,10 @@ class MessageView(QTabWidget):
     def attach_all(self):
         for tab in list(self.away):
             self.attach(tab)
+
+    def named(self, title):
+        """The tab in the panel with this title, or None."""
+        return next((self.widget(i) for i in range(self.count()) if self.tabText(i) == title), None)
 
     def tell(self, text):
         """Show a message in the windows, too: the main window may be behind them."""

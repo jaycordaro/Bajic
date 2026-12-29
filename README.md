@@ -38,6 +38,7 @@ have somewhere to go.
   wires and the code. See below.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
   "View as ASM + datapath" to open its state machine as a chart. See below.
+- Cmd+S saves where you are as a debug session, to go on another day. See below.
 - Drag to pan; pinch or Cmd+scroll to zoom; Cmd+0 fits the diagram.
 - The gear at the right of the toolbar has the settings: light, dark or the same as the system, which is remembered,
   and "Return to defaults", which also puts the parts of the window back in their places.
@@ -350,6 +351,33 @@ one operation, place Cursor 1 and Cursor 2 in the waves around it, tick "Between
   that never change, and one of them may not be the real reason.
 - A clock whose signal was not recorded has no cycles, so its registers have no rate and are not in the last list.
 
+## Debug sessions
+
+File > Save Session (Cmd+S) saves where you are in a small file, such as `uart_bug.bajic`. File > Open Session,
+Recent Sessions or `python bajic.py uart_bug.bajic` goes back there. The bar above the diagram has room for a note, for
+example what you suspect.
+
+| Saved | |
+| --- | --- |
+| Design | the files or folders, `-D` and `-I`, the cell library |
+| Recording | the file, and the place of the design in it |
+| Waves | the signals with their order, number format and curves, the cursors, and the part in view |
+| Place | the module, what is highlighted, the file and line in the source |
+| View | the colours of Lint, Clock domains or Activity, the options in the toolbar, the open tab, the sizes of the panels, and whether the waves have their own window |
+| Traces | the list in the Trace tab |
+
+Only Cmd+S saves; nothing is saved by itself. If just the note has changed, Bajic asks before it is lost.
+
+- The source and the recording are not in the file, only where they are, relative to the session file. A project folder
+  can be moved or shared with its sessions. If a file is not found, Bajic asks where it is.
+- If the source has changed, modules, signals and lines are found by their names and text. One message lists what is gone.
+- After a new simulation the cursors stay at their times. `python bajic.py uart_bug.bajic --waves other.fst` opens the
+  session with another recording.
+- A schematic opens as the block diagram of its module. The Flow tab, estimates and the way Back are not saved; every
+  flow is in the list of traces.
+- The file is text (JSON), so it can go into git. It has names and lines of code from your design: think of that before
+  you share it.
+
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -391,6 +419,7 @@ plane tab from RTL.
 - `liberty.py` reads cell libraries for the estimates
 - `clocks.py` finds clocks and what crosses between them, and `clock_view.py` lists them
 - `lint.py` finds mistakes in the structure, `verilator_link.py` runs Verilator, and `lint_view.py` lists what they find
+- `session.py` reads and writes the file of a saved session, and `session_view.py` saves and restores the window
 - `activity.py` counts how much signals change, and `activity_view.py` lists that
 
 Tests: `python -m pytest tests` (needs pytest).
