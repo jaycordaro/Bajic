@@ -8,7 +8,7 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QApplication, QHeaderView, QTreeWidget, QTreeWidgetItem
 
 KEPT = 200                                    # traces
-_HIT = Qt.ItemDataRole.UserRole
+_HIT, _GONE, _TRACE = (Qt.ItemDataRole.UserRole + i for i in range(3))   # _GONE: a Hit no longer in the source
 _TEXT, _KIND, _VALUE, _TIME, _LINE, _SCOPE = range(6)
 
 
@@ -23,8 +23,28 @@ class Trace:
     details: list = field(default_factory=list)  # (value, time) of each hit, if they have one
 
 
+@dataclass
+class Absent:
+    """Stands for a Module that is not there, or was not looked up yet."""
+    path: str
+
+
 def place(hit):
     return f"{Path(hit.where[0]).name}:{hit.where[1]}"
+
+
+def lines_of(file):
+    """The lines of a file as in Hit.text; none if it cannot be read."""
+    try:
+        text = Path(file).read_text("utf-8", "replace")
+    except OSError:
+        return []
+    return [t.strip() for t in text.splitlines()]
+
+
+def closest(lines, text, line):
+    """The number of the line with this text that is closest to `line`, or None."""
+    return min((i for i, t in enumerate(lines, 1) if t == text), key=lambda i: abs(i - line), default=None)
 
 
 class TraceView(QTreeWidget):
@@ -58,6 +78,7 @@ class TraceView(QTreeWidget):
         top.setToolTip(_TEXT, html.escape(top.text(_TEXT)))
         if trace.note:
             top.setForeground(_TEXT, self.colors["hot"])
+        top.setData(0, _TRACE, replace(trace, signal=None, hits=[]))    # the places are in the items
         if trace.signal:
             self._place(top, trace.signal)
         for i, hit in enumerate(trace.hits):
@@ -93,16 +114,9 @@ class TraceView(QTreeWidget):
         def moved(hit):
             file, line = hit.where
             if file not in files:
-                try:
-                    text = Path(file).read_text("utf-8", "replace")
-                except OSError:
-                    text = ""
-                files[file] = [t.strip() for t in text.splitlines()]
-            lines, module = files[file], design.find(hit.module.path)
-            same = [i for i, t in enumerate(lines, 1) if t == hit.text]
-            if module is None or not same:
-                return None
-            return replace(hit, module=module, where=(file, min(same, key=lambda i: abs(i - line))))
+                files[file] = lines_of(file)
+            module, now = design.find(hit.module.path), closest(files[file], hit.text, line)
+            return replace(hit, module=module, where=(file, now)) if module and now else None
 
         def update(item):
             old = item.data(0, _HIT)
@@ -112,6 +126,7 @@ class TraceView(QTreeWidget):
                     self._place(item, hit)
                 else:
                     item.setData(0, _HIT, None)
+                    item.setData(0, _GONE, replace(old, module=Absent(old.module.path)))
                     item.setToolTip(_TEXT, "This is no longer in the source")
                     for column in range(self.columnCount()):
                         item.setForeground(column, self.colors["dim"])
@@ -119,6 +134,20 @@ class TraceView(QTreeWidget):
                 update(item.child(i))
         for i in range(self.topLevelItemCount()):
             update(self.topLevelItem(i))
+
+    def kept(self):
+        """The Traces in the list, with the places where they are now."""
+        def hit(item):
+            return item.data(0, _HIT) or item.data(0, _GONE)
+        tops = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+        return [replace(top.data(0, _TRACE), signal=hit(top),
+                        hits=[hit(top.child(i)) for i in range(top.childCount())]) for top in tops]
+
+    def gone(self):
+        """How many places are no longer in the source."""
+        tops = [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+        return sum(item.data(0, _GONE) is not None
+                   for top in tops for item in [top, *(top.child(i) for i in range(top.childCount()))])
 
     def _choose(self, item, _=None):
         if item is not None and item.data(0, _HIT) is not None:

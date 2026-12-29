@@ -3,6 +3,7 @@
 
     python bajic.py [folder, .sv/.v files or .f file lists] [-D NAME[=VALUE]] [-I DIR]
                         [--lib FILE.lib] [--waves FILE.vcd or .fst]
+    python bajic.py SESSION.bajic [--waves FILE.vcd or .fst]
 """
 import argparse
 import html
@@ -27,6 +28,7 @@ import flow
 import liberty
 import model
 import search
+import session
 import theme
 import tracing
 import verilator_link
@@ -44,6 +46,7 @@ from estimate_view import EstimateView
 from nav_view import NavView
 from message_view import MessageView, Status
 from netlist import Netlist
+from session_view import Sessions
 from source_index import SourceIndex
 from source_view import SourceView
 from trace_view import Trace, place
@@ -65,6 +68,7 @@ class Window(QMainWindow):
     def __init__(self, defines=(), incdirs=()):
         super().__init__()
         self.defines, self.incdirs = defines, incdirs
+        self._given = defines, incdirs   # on the command line; a session has its own
         self.paths, self.design = [], None
         self.here = None                 # Module being shown; None is the list of top modules
         self.schematic = None            # Schematic of that module, if that is what is shown
@@ -72,10 +76,11 @@ class Window(QMainWindow):
         self.netlists = {}               # module path -> (Netlist, note)
         self.estimates = {}              # module path -> Estimate
         self.library = None              # liberty.Library for estimates; None is simple gates
+        self.library_paths = []          # its files
         self._estimating = None          # the module for which Yosys is making one
         self._then = None                # what to show when Yosys is ready
         self.dump = self.link = None     # waves.Dump, and the waves.Link of the design to it
-        self._scopes = {}                # path of a top module -> path in the dump, if chosen
+        self.scopes = {}                # path of a top module -> path in the dump, if chosen
         self._noted = {}                 # (file, module path, line) -> [(name, waves.Signal)]
         self._shown = None               # what the last line about the diagram in the log said
         self._since = 0                  # when Yosys was started
@@ -91,7 +96,9 @@ class Window(QMainWindow):
         column = QVBoxLayout(left)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
+        self.sessions = Sessions(self)
         column.addWidget(self.crumbs)
+        column.addWidget(self.sessions.bar)
         column.addWidget(self.diagram, 1)
         split = QSplitter()
         self.nav = NavView(self.colors)
@@ -218,10 +225,10 @@ class Window(QMainWindow):
             bar.addAction(a)
             return a
 
-        action("Open folder", self.open_folder, QKeySequence.StandardKey.Open,
+        folder = action("Open folder", self.open_folder, QKeySequence.StandardKey.Open,
                tip="Read every .sv and .v file below a folder")
-        action("Open files", self.open_files, "Ctrl+Shift+O",
-               tip="Read chosen source files or a .f file list")
+        files = action("Open files", self.open_files, "Ctrl+Shift+O",
+                       tip="Read chosen source files or a .f file list")
         self.reload_action = action("Reload", self.reload, "Ctrl+R", tip="Read the files again")
         bar.addSeparator()
         self.back_action = action("Back", self.back, "Ctrl+[", "Backspace",
@@ -265,8 +272,12 @@ class Window(QMainWindow):
         for box in (self.clocks, self.arrays, self.symbols):
             box.toggled.connect(lambda _: self.draw())
             bar.addWidget(box)
+        menu = self.menuBar().addMenu("File")
+        menu.addActions([folder, files])
+        menu.addSeparator()
+        self.sessions.fill(menu)
         self._update_actions()
-        self.messages.window_actions = bar.actions()
+        self.messages.window_actions = [*bar.actions(), *self.sessions.actions]
 
     def _build_menu(self):
         """The gear at the right end of the toolbar. Appearance is in the menu bar, too."""
@@ -346,33 +357,42 @@ class Window(QMainWindow):
 
     # ---- loading
     def open_folder(self):
+        if not self.sessions.may_leave():
+            return
         start = str(Path(self.paths[0]).parent) if self.paths else ""
         folder = QFileDialog.getExistingDirectory(self, "Open RTL folder", start)
         if folder:
             self.open([folder])
 
     def open_files(self):
+        if not self.sessions.may_leave():
+            return
         files, _ = QFileDialog.getOpenFileNames(self, "Open RTL files", "",
                                                 "SystemVerilog (*.sv *.v *.f)")
         if files:
             self.open(files)
 
     def open(self, paths):
-        design = self._load(paths)
+        design = self.load(paths, *self._given)
         if design is None:
             return False
-        self.paths, self.history, self.schematic = paths, [], None
-        self.source.clear()
         # With one top module, start inside it.
         only = design.tops[0] if len(design.tops) == 1 else None
-        self.here = only if only and only.has_submodules() else None
+        self.sessions.leave()
+        self.take(design, paths, *self._given, only if only and only.has_submodules() else None)
+        return True
+
+    def take(self, design, paths, defines, incdirs, here):
+        """Show a design that was just read, beginning with the module `here`."""
+        self.paths, self.defines, self.incdirs = paths, defines, incdirs
+        self.here, self.history, self.schematic = here, [], None
+        self.source.clear()
         self.traces.clear()              # its rows refer to the old design
         self.messages.log("Open " + " ".join(str(p) for p in paths))
         self._use(design)
-        return True
 
     def reload(self):
-        design = self._load(self.paths)
+        design = self.load(self.paths, self.defines, self.incdirs)
         if design is None:
             return
         # Stay in the same place, or in the closest enclosing module that still exists.
@@ -392,7 +412,7 @@ class Window(QMainWindow):
             except OSError:                      # gone: keep what was read
                 changed = False
             if changed:
-                self.dump = self._load_waves(self.dump.path) or self.dump
+                self.dump = self.load_waves(self.dump.path) or self.dump
         self._use(design)
         if shown and here and here.path == shown.module.path:
             if not here.has_submodules():        # its block diagram says nothing
@@ -402,15 +422,16 @@ class Window(QMainWindow):
             paths += [p for b in shown.boxes for p in b.paths]
             self.show_schematic(here, shown.around if paths else "", paths, remember=False)
 
-    def _load(self, paths):
+    def load(self, paths, defines, incdirs):
+        """The Design in some files; None after a message if they cannot be used."""
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            return model.load(paths, self.defines, self.incdirs)
+            return model.load(paths, defines, incdirs)
         except (model.LoadError, OSError, RuntimeError) as e:
             error = str(e)
         finally:
             QApplication.restoreOverrideCursor()
-        self._tell(QMessageBox.warning, "Could not open the design", error)
+        self.tell(QMessageBox.warning, "Could not open the design", error)
         return None
 
     def _use(self, design):
@@ -433,7 +454,7 @@ class Window(QMainWindow):
         count, self.report = design.problems()
         self.problems.setText(f"{count} problem{'s' * (count != 1)} in the source")
         self.problems.setVisible(count > 0)
-        self.setWindowTitle(f"Bajic: {Path(self.paths[0]).name}")
+        self.sessions.show_title()
         self.draw()
         self.info.setText(f"Read {len(design.files)} files")
         if count:
@@ -725,10 +746,10 @@ class Window(QMainWindow):
             self._estimating = None
             self._no_estimate(module, why)
         else:
-            self._tell(QMessageBox.information, f"No schematic of {module.module}", why)
+            self.tell(QMessageBox.information, f"No schematic of {module.module}", why)
 
     def _no_estimate(self, module, why):
-        self._tell(QMessageBox.information, f"No estimates for {module.module}", why)
+        self.tell(QMessageBox.information, f"No estimates for {module.module}", why)
 
     def _open_schematic(self, module, around, paths, remember):
         netlist, note = self.netlists[module.path]
@@ -737,7 +758,7 @@ class Window(QMainWindow):
             page.around = around
             page.keys, page.boxes = netlist.find(paths)
             if not page.keys and not page.boxes:
-                self._tell(QMessageBox.information, f"No logic around {around}",
+                self.tell(QMessageBox.information, f"No logic around {around}",
                            f"{around} is not in the schematic of {module.module}. It is constant, "
                            "or nothing uses it, so Yosys removed it.")
                 return
@@ -804,12 +825,12 @@ class Window(QMainWindow):
             finally:
                 QApplication.restoreOverrideCursor()
         if error:
-            self._tell(QMessageBox.warning, "Cannot use the cell library", error)
+            self.tell(QMessageBox.warning, "Cannot use the cell library", error)
             return
         again = self._estimating
         if again is None and not self.estimate_view.isHidden():
             again = self.estimate_view.module
-        self.library, self.estimates = library, {}
+        self.library, self.library_paths, self.estimates = library, paths, {}
         if again:
             self._make_estimate(again)
 
@@ -850,13 +871,18 @@ class Window(QMainWindow):
             self.open_waves(path)
 
     def open_waves(self, path):
-        dump = self._load_waves(path)
+        dump = self.load_waves(path)
         if dump is None:
             return False
         if self.dump is None or Path(path) != Path(self.dump.path):
-            self._scopes = {}
+            self.scopes = {}
         self.dump = dump
+        again = self.sessions.found_recording()
+        if again:
+            self.scopes, self.waves.rows[:], restore = again
         self._link()
+        if again:
+            restore()
         self.messages.log("; ".join(filter(None, [f"Open waves {path}", self._waves_note()])))
         self.messages.open(self.waves)
         if self.design and not self.waves.rows:         # something to begin with
@@ -867,7 +893,8 @@ class Window(QMainWindow):
         self.draw()                              # with room for the values
         return True
 
-    def _load_waves(self, path):
+    def load_waves(self, path):
+        """The Dump in a file; None if it cannot be used, or the user did not want to wait."""
         dialog = QProgressDialog(f"Reading {Path(path).name}", "Cancel", 0, 100, self)
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.setMinimumDuration(500)
@@ -878,7 +905,7 @@ class Window(QMainWindow):
         try:
             dump = waves.load(path, progress)
             if dump:                             # an FST file is read further while it is shown
-                dump.on_problem = lambda text: QTimer.singleShot(0, lambda: self._tell(
+                dump.on_problem = lambda text: QTimer.singleShot(0, lambda: self.tell(
                     QMessageBox.warning, "Cannot show all waves", f"{Path(path).name}: {text}"))
             return dump
         except ValueError as e:
@@ -886,7 +913,7 @@ class Window(QMainWindow):
         finally:
             dialog.close()
             dialog.deleteLater()
-        self._tell(QMessageBox.warning, "Cannot show the waves", error)
+        self.tell(QMessageBox.warning, "Cannot show the waves", error)
         return None
 
     def close_waves(self):
@@ -901,7 +928,7 @@ class Window(QMainWindow):
         self.flow_view.clear()                   # it refers to the old ones
         self.activity = None
         self.activity_view.clear()
-        self.link = waves.Link(self.dump, self.design, self._scopes) \
+        self.link = waves.Link(self.dump, self.design, self.scopes) \
             if self.dump and self.design else None
         for row in self.waves.rows:
             row.signal = None
@@ -946,7 +973,7 @@ class Window(QMainWindow):
                                         f"{top.path} is this scope of the file:", paths,
                                         paths.index(now.path) if now else 0, False)
         if ok:
-            self._scopes[top.path] = path
+            self.scopes[top.path] = path
             self._link()
             self.draw()
 
@@ -1139,12 +1166,15 @@ class Window(QMainWindow):
             traceback.format_exception(kind, error, trace)).rstrip(), error=True)
         self.messages.open(self.messages.console)
 
-    def _tell(self, show, title, text):
+    def tell(self, show, title, text):
         """A message box, which the log keeps."""
         self.messages.log(f"{title}: {text}", error=True)
         show(self, title, text)
 
     def closeEvent(self, event):
+        if not self.sessions.may_leave():
+            event.ignore()
+            return
         self.compiler.cancel()
         self.checker.cancel()
         self.messages.attach_all()               # a window left open would keep Bajic running
@@ -1156,7 +1186,7 @@ class Window(QMainWindow):
         try:
             wanted = asm_link.request(box.target)
         except OSError as e:
-            self._tell(QMessageBox.warning, "Cannot view as ASM + datapath", str(e))
+            self.tell(QMessageBox.warning, "Cannot view as ASM + datapath", str(e))
             return
         check = QProcess(self)
 
@@ -1169,14 +1199,14 @@ class Window(QMainWindow):
                 self.info.setText(f"Opening {html.escape(module)} in asm2rtl")
             else:
                 why = bytes(check.readAllStandardError()).decode(errors="replace").strip()
-                self._tell(QMessageBox.information, "Cannot view as ASM + datapath",
+                self.tell(QMessageBox.information, "Cannot view as ASM + datapath",
                            why or "asm2rtl stopped without a message")
 
         def failed(error):
             if error == QProcess.ProcessError.FailedToStart:
                 check.deleteLater()
                 self.info.setText("")
-                self._tell(QMessageBox.warning, "Cannot start asm2rtl", check.errorString())
+                self.tell(QMessageBox.warning, "Cannot start asm2rtl", check.errorString())
 
         check.finished.connect(finished)
         check.errorOccurred.connect(failed)
@@ -1502,6 +1532,7 @@ class Window(QMainWindow):
 
     def _update_actions(self):
         self.reload_action.setEnabled(self.design is not None)
+        self.sessions.update_actions()
         self.domains_action.setEnabled(self.design is not None)
         self.lint_action.setEnabled(self.design is not None)
         self.activity_action.setEnabled(self.link is not None)
@@ -1511,23 +1542,28 @@ class Window(QMainWindow):
 
 def main():
     p = argparse.ArgumentParser(description="Browse a SystemVerilog codebase as block diagrams.")
-    p.add_argument("paths", nargs="*", help="folders, .sv/.v files or .f file lists")
+    p.add_argument("paths", nargs="*", help="folders, .sv/.v files or .f file lists; or one saved session (.bajic)")
     p.add_argument("-D", dest="defines", action="append", default=[], metavar="NAME[=VALUE]")
     p.add_argument("-I", dest="incdirs", action="append", default=[], metavar="DIR")
     p.add_argument("--lib", dest="library", action="append", default=[], metavar="FILE",
                    help="a cell library (.lib) for the area in the estimates")
     p.add_argument("--waves", metavar="FILE", help="a VCD or FST file recorded by a simulation")
     args = p.parse_args()
+    saved = any(str(f).lower().endswith(session.SUFFIX) for f in args.paths)
+    if saved and (len(args.paths) > 1 or args.defines or args.incdirs or args.library):
+        p.error("a session names its own files, -D, -I and --lib; only --waves can be given with it")
     app = QApplication(sys.argv[:1])
     theme.apply()
     window = Window(args.defines, args.incdirs)
     sys.excepthook = window.report_error
     window.show()
+    if saved:
+        window.sessions.open(args.paths[0], args.waves)
     if args.library:
         window.use_library(args.library)
-    if args.paths:
+    if args.paths and not saved:
         window.open(args.paths)
-    if args.waves:
+    if args.waves and not saved:
         window.open_waves(args.waves)
     code = app.exec()
     # Leave without tearing down slang's object graph, which prints pages of leak warnings.

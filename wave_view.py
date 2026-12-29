@@ -2,6 +2,7 @@
 import html
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
@@ -164,6 +165,51 @@ class WaveCanvas(QAbstractScrollArea):
             self.fit()
         else:
             self._layout()
+
+    # ---- for a saved session
+    def state(self):
+        """What session.py keeps about the waves, except whether values are shown."""
+        return {"signals": [{"path": r.path, "base": r.base, "radix": r.radix, "curve": r.curve}
+                            for r in self.rows],
+                "selected": self.current.path if self.current else "",
+                "cursors": list(self.cursors), "active": self.active,
+                "unit": list(self.dump.scale) if self.dump else [],
+                "view": None if self._fitted or not self.dump else
+                {"start": float(self.start), "per": float(self.per)},
+                "columns": [round(self.names), round(self.values)]}
+
+    def restore(self, state):
+        """Go back to a state(), after the rows were set and the recording shown.
+
+        Returns the numbers of the cursors that had to move, because the recording is shorter."""
+        self.current = next((r for r in self.rows if r.path == state["selected"]), None)
+        if len(state["columns"]) == 2:
+            self.names, self.values = (min(max(n, 40), 1000) for n in state["columns"])
+        moved = []
+        if self.dump:
+            scale = Fraction(1)                  # the recording can have another time unit now
+            if len(state["unit"]) == 2 and state["unit"][0] > 0 and abs(state["unit"][1]) < 100:
+                (n, power), (now, now_power) = state["unit"], self.dump.scale
+                scale = Fraction(n, now) * Fraction(10) ** (power - now_power)
+            times = [None if t is None else round(t * scale) for t in state["cursors"][:CURSORS]]
+            times += [None] * (CURSORS - len(times))
+            self.cursors = [None if t is None else min(max(t, self.dump.start), self.dump.end) for t in times]
+            moved = [n for n, t in enumerate(times) if t != self.cursors[n]]
+            if not self.placed():
+                self.cursors[0] = self.dump.start
+            self.active = state["active"]
+            if not 0 <= self.active < CURSORS or self.cursors[self.active] is None:
+                self.active = self.placed()[0][1]
+            view = state["view"]
+            per = float(view["per"] * scale) if view else 0
+            most = self._span() / self._width() * 1.02
+            self._fitted = not 0 < per < most
+            if self._fitted:
+                self.fit()
+            else:
+                self.start, self.per = float(view["start"] * scale), max(per, min(0.02, most))
+        self._layout()
+        return moved
 
     # ---- cursor
     def set_cursor(self, time, reveal=False):
@@ -786,6 +832,16 @@ class WaveView(QWidget):
     def clear(self):
         self.rows.clear()
         self.canvas.changed()
+
+    def state(self):
+        return {**self.canvas.state(), "values": self.annotate.isChecked()}
+
+    def restore(self, state):
+        """See WaveCanvas."""
+        self.annotate.setChecked(state["values"])
+        moved = self.canvas.restore(state)
+        self._moved()
+        return moved
 
     def recolor(self):
         """After a change of the colours."""

@@ -1,0 +1,108 @@
+# Roadmap
+
+What is done and what comes next. [docs/roadmap-spec.md](docs/roadmap-spec.md) says what each feature should do
+(review draft 0.2, 29 December 2026). Its status column stays as it was on that day; this page is the current one.
+
+A feature gets four ticks, in this order:
+
+- **Implemented:** the behaviour in the specification is there, or this page says what was left out.
+- **Verified:** its acceptance checks pass, as automated tests where possible, and so does the whole test suite.
+- **Committed:** it is in a commit on a branch.
+- **Merged:** its pull request is in `main`.
+
+## Status
+
+6 of 30 merged, 1 in an open pull request, 23 not started. Last checked on 29 December 2026.
+
+| | Feature | Implemented | Verified | Committed | Merged | Where |
+|---|---|:---:|:---:|:---:|:---:|---|
+| [P01](docs/roadmap-spec.md#p01) | Temporal signal tracing | ✅ | ✅ | ✅ | ✅ | [#9](https://github.com/jaycordaro/Bajic/pull/9) |
+| [P02](docs/roadmap-spec.md#p02) | X-origin tracing | ✅ | ✅ | ✅ | ✅ | [#9](https://github.com/jaycordaro/Bajic/pull/9) |
+| [P03](docs/roadmap-spec.md#p03) | Clock domain visualization (CDC) | ✅ | ✅ | ✅ | ✅ | [#10](https://github.com/jaycordaro/Bajic/pull/10) |
+| [P04](docs/roadmap-spec.md#p04) | Native FST support | ✅ | ✅ | ✅ | ✅ | [#9](https://github.com/jaycordaro/Bajic/pull/9) |
+| [P05](docs/roadmap-spec.md#p05) | Toggle and activity analysis | ✅ | ✅ | ✅ | ✅ | [#11](https://github.com/jaycordaro/Bajic/pull/11) |
+| [P06](docs/roadmap-spec.md#p06) | RTL structural lint overlays | ✅ | ✅ | ✅ | ✅ | [#13](https://github.com/jaycordaro/Bajic/pull/13) |
+| [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | – | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
+| [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
+| [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | – | – | – | – |  |
+| [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | – | – | – | – | builds on P09 |
+| [P11](docs/roadmap-spec.md#p11) | Native MCP server | – | – | – | – | builds on P10 |
+| [P12](docs/roadmap-spec.md#p12) | Critical path visualization | – | – | – | – | builds on estimates |
+| [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | – | – | – | – | builds on asm2rtl |
+| [P14](docs/roadmap-spec.md#p14) | Hardware-aware Git diff | – | – | – | – |  |
+| [P15](docs/roadmap-spec.md#p15) | Waveform comparison | – | – | – | – | builds on P04 |
+| [P16](docs/roadmap-spec.md#p16) | Protocol decoding | – | – | – | – |  |
+| [P17](docs/roadmap-spec.md#p17) | Pipeline visualization | – | – | – | – |  |
+| [P18](docs/roadmap-spec.md#p18) | Register inventory | – | – | – | – | builds on P03 |
+| [P19](docs/roadmap-spec.md#p19) | Memory inference analysis | – | – | – | – | builds on estimates |
+| [P20](docs/roadmap-spec.md#p20) | Assertion visualization | – | – | – | – |  |
+| [P21](docs/roadmap-spec.md#p21) | Coverage visualization | – | – | – | – |  |
+| [P22](docs/roadmap-spec.md#p22) | Clock-gating analysis | – | – | – | – | builds on P05 |
+| [P23](docs/roadmap-spec.md#p23) | Parameter exploration | – | – | – | – | builds on estimates, P12 optional |
+| [P24](docs/roadmap-spec.md#p24) | Formal counterexample integration | – | – | – | – | builds on waves |
+| [P25](docs/roadmap-spec.md#p25) | Automated design documentation | – | – | – | – | builds on P18, P19 optional |
+| [P26](docs/roadmap-spec.md#p26) | Automated CI regression tests | – | – | – | – |  |
+| [P27](docs/roadmap-spec.md#p27) | Real-world RTL regression corpus | – | – | – | – |  |
+| [P28](docs/roadmap-spec.md#p28) | Performance benchmarks | – | – | – | – |  |
+| [P29](docs/roadmap-spec.md#p29) | Standalone application distribution | – | – | – | – |  |
+| [P30](docs/roadmap-spec.md#p30) | Command-line analysis reports | – | – | – | – | builds on P09 |
+
+Also merged, but not a feature in the list: native Yosys, and designs in `/tmp` on Linux ([#14](https://github.com/jaycordaro/Bajic/pull/14)).
+
+## Next steps
+
+After these, the order of the table.
+
+### 1. P07: finish saved sessions
+
+- [x] Save and reopen sessions
+- [x] Save the console log too
+- [x] Test both together with the current `main`
+- [x] Commit the log
+- [x] Open the pull request ([#15](https://github.com/jaycordaro/Bajic/pull/15))
+- [ ] Merge
+
+### 2. P26, first part: tests on every pull request
+
+- [ ] One job on Linux with one Python version, for pull requests and `main`
+- [ ] Say which tests were skipped and why
+- [ ] Show that a broken test fails the check, and that repairing it passes again
+
+More systems, and jobs with native Yosys, Verilator or asm2rtl, stay in P26 for later.
+
+### 3. P09: commands in the terminal and the console
+
+- [ ] The list of commands, with typed parameters, results and errors, without Qt
+- [ ] Exact times, before or at an edge, and the revision of the design and recording
+- [ ] `design info`, `find`, `signal info`, `value`
+- [ ] `trace drivers`, `trace loads`, `trace active`, `trace temporal`
+- [ ] `trace x`: today's trace moves to the nearest unknown sample by itself; only `--nearest` may do that
+- [ ] `--command` and `--format json`, without a window
+- [ ] The input line in the console, with history and completion
+- [ ] `show`, `cursor`, `waves add`
+- [ ] The acceptance checks in P09.4
+
+### 4. P10: local socket
+
+### 5. P11: MCP server
+
+### 6. P08: reset domains, with P18: register inventory
+
+P18 needs the reset, enable and clock of each register, which P08 finds.
+
+## Decisions
+
+The recommended defaults from the specification. None is confirmed yet.
+
+| | Question | Default | Needed for | Decided |
+|---|---|---|---|:---:|
+| D1 | How scripts call Bajic | `--command`, can be repeated | P09 | – |
+| D2 | What a connected program may change | nothing; navigation after a local grant | P10 | – |
+| D3 | How programs find the session | a protected connection file and a random port | P10 | – |
+| D4 | How much of the design a model may get | facts, relative paths and lines; no source, recordings or logs | P11 | – |
+| D5 | MCP without an open window | not in the first release | P11 | – |
+| D6 | When CI starts | a small job while P09–P11 are built | P26 | – |
+| D7 | First package | macOS | P29 | – |
+
+P29 also has a licence question: PyQt6 is under the GPL or a commercial licence, and Bajic under Apache 2.0. Settle what
+that means for an application that contains both before publishing one.
