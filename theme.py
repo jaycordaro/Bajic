@@ -50,7 +50,11 @@ def domain(colors, number):
 
 
 def mark(colors, shown, line=False):
-    """The colour of a clocks.Domain, or of a step of activity_view.STEPS. `line`: strong enough for a wire."""
+    """The colour of a clocks.Domain, a step of activity_view.STEPS or a level of lint_view.LEVELS.
+
+    `line`: strong enough for a wire."""
+    if hasattr(shown, "tone"):
+        return colors[shown.tone]
     return colors[f"heat{'wire' * line}{shown.heat}"] if hasattr(shown, "heat") else domain(colors, shown.number)
 
 

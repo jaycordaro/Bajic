@@ -160,6 +160,12 @@ def test_long_loops_are_not_run_forever(read):
     assert found["x", "mem"][0] == BAD
 
 
+def test_an_error_in_the_source(read):
+    clocks = read("module t(input a, d, output logic q); logic n; assign n = wrong[3]; "
+                  "always_ff @(posedge a) q <= d; endmodule")
+    assert [d.name for d in clocks.domains] == ["t.a"]
+
+
 def test_split():
     assert split("t.u.a", "t.u.v.b") == ("t.u", "a", "v.b")
     assert split("t.a", "t.a") == ("t", "a", "a")

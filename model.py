@@ -147,8 +147,8 @@ class Design:
                 last = end[1]
         return file, line, max(line, last)
 
-    def with_packages(self, file):
-        """`file` preceded by the files of all packages it uses, directly or not."""
+    def with_packages(self, *files):
+        """The files, each preceded by those of all packages it uses, directly or not."""
         homes = {p.name: self.locate(p.location)[0] for p in self._compilation.getPackages()
                  if p.name != "std"}
         order, seen = [], set()
@@ -161,7 +161,8 @@ class Design:
                 if name in homes:
                     add(homes[name])
             order.append(f)
-        add(file)
+        for file in files:
+            add(file)
         return order
 
     def find(self, path):

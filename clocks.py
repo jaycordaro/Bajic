@@ -321,6 +321,8 @@ class _Reader(_Body):
             self._write(symbol, bits, moved + index, loc, value, temporary)
 
     def _assign(self, e):
+        if e.kind not in (X.Assignment, X.UnaryOp):          # the source has an error here
+            return
         if e.kind == X.UnaryOp:                  # i++
             to = 0, _size(e.operand.type) - 1
             self._target(e.operand, self._deps(e.operand, to, False), to, e, True, e.sourceRange.start)

@@ -29,6 +29,7 @@ import model
 import search
 import theme
 import tracing
+import verilator_link
 import waves
 import yosys_link
 from diagram import Diagram
@@ -37,6 +38,8 @@ from activity_view import ActivityView, step
 from clock_view import ClockView, recolor
 from clocks import Clocks
 from flow_view import FlowView
+from lint import Lint
+from lint_view import LEVELS, LintView, badge
 from estimate_view import EstimateView
 from nav_view import NavView
 from message_view import MessageView, Status
@@ -125,8 +128,15 @@ class Window(QMainWindow):
         self.activity_view.chosen.connect(self.show_signal)
         self.activity_view.module_chosen.connect(self._show_part)
         self.activity_view.fill_menu = self._activity_menu
+        self.lint = None                         # lint.Lint of the design, once wanted
+        self.lint_view = LintView(self.colors)
+        self.lint_view.wanted.connect(self._want_lint)
+        self.lint_view.chosen.connect(self.show_finding)
+        self.checker = verilator_link.Checker(self)
+        self.checker.done.connect(self._checked)
+        self._checker_note = ""                  # what became of Verilator
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
-                                    self.flow_view, self.clock_view, self.activity_view)
+                                    self.flow_view, self.clock_view, self.activity_view, self.lint_view)
         self.messages.cleared.connect(self._cleared)
         self.waves.window_wanted.connect(self._move_waves)
         self.messages.moved.connect(self._tab_moved)
@@ -236,6 +246,11 @@ class Window(QMainWindow):
                                           "list those that never do and registers clocked for nothing")
         self.activity_action.setCheckable(True)
         self.activity_action.toggled.connect(self.show_activity)
+        self.lint_action = action("Lint", lambda: None, "Ctrl+Shift+L",
+                                  tip="Look for mistakes in the structure, such as signals that nothing drives, "
+                                      "latches and loops, and mark them in the diagram")
+        self.lint_action.setCheckable(True)
+        self.lint_action.toggled.connect(self.show_lint)
         bar.addSeparator()
         action("Fit", self.diagram.fit, "Ctrl+0", tip="Fit the diagram in the window")
         action("Zoom in", lambda: self.diagram.zoom(1.25), "Ctrl+=", "Ctrl++", tip="Zoom in")
@@ -409,6 +424,11 @@ class Window(QMainWindow):
         self.clock_view.clear()
         if self.domains_action.isChecked():
             self._find_clocks()
+        self.lint = None
+        self.checker.cancel()
+        self.lint_view.clear()
+        if self.lint_action.isChecked():
+            self._find_mistakes()
         self._link()
         count, self.report = design.problems()
         self.problems.setText(f"{count} problem{'s' * (count != 1)} in the source")
@@ -1128,6 +1148,7 @@ class Window(QMainWindow):
 
     def closeEvent(self, event):
         self.compiler.cancel()
+        self.checker.cancel()
         self.messages.attach_all()               # a window left open would keep Bajic running
         super().closeEvent(event)
 
@@ -1169,6 +1190,7 @@ class Window(QMainWindow):
     def show_domains(self, on):
         if on:                                   # one colouring at a time
             self.activity_action.setChecked(False)
+            self.lint_action.setChecked(False)
         if on and self.design is not None:
             self._find_clocks()
             self.messages.open(self.clock_view)
@@ -1177,6 +1199,7 @@ class Window(QMainWindow):
     def show_plain(self):
         """The usual colours of the diagram again."""
         self.domains_action.setChecked(False)
+        self.lint_action.setChecked(False)
         self.activity_action.setChecked(False)
 
     def _cleared(self, tab):
@@ -1185,6 +1208,8 @@ class Window(QMainWindow):
             self.domains_action.setChecked(False)
         elif tab is self.activity_view:
             self.activity_action.setChecked(False)
+        elif tab is self.lint_view:
+            self.lint_action.setChecked(False)
 
     def _want_clocks(self):
         """From the button in the tab, which is also there after the tab was emptied."""
@@ -1209,6 +1234,9 @@ class Window(QMainWindow):
     def _color_domains(self):
         if self.activity_action.isChecked() and self.activity:
             self._color_activity()
+            return
+        if self.lint_action.isChecked() and self.lint:
+            self._color_mistakes()
             return
         found = self.found_clocks if self.domains_action.isChecked() else None
         if found is None:
@@ -1254,6 +1282,7 @@ class Window(QMainWindow):
                 self.activity_action.setChecked(False)
                 return
             self.domains_action.setChecked(False)
+            self.lint_action.setChecked(False)
             self.activity_view.show_activity(self.activity, self.dump.time_text)
             self.messages.open(self.activity_view)
             self.info.setText(self.activity_view.summary())
@@ -1337,6 +1366,80 @@ class Window(QMainWindow):
             menu.addAction(f"Trace {direction} of {name}".replace("&", "&&"),
                            lambda d=direction: self.trace(name, [symbol], d))
 
+    # ---- lint
+    def show_lint(self, on):
+        if on:
+            self.domains_action.setChecked(False)
+            self.activity_action.setChecked(False)
+            if self.design is not None:
+                self._find_mistakes()
+                self.messages.open(self.lint_view)
+        self._color_domains()
+
+    def _want_lint(self):
+        """From the button in the tab, which is also there after the tab was emptied."""
+        if self.lint_action.isChecked():
+            self.show_lint(True)
+        self.lint_action.setChecked(self.design is not None)
+
+    def _find_mistakes(self):
+        if self.lint is None:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self.lint = Lint(self.design, self.tracer)
+            finally:
+                QApplication.restoreOverrideCursor()
+            self._checker_note = "Verilator is running…" if self.checker.start(self.design) else \
+                "Verilator is not installed, so only Bajic's own checks were made"
+        self.lint_view.show_lint(self.lint, self._checker_note)
+        self.info.setText(self.lint_view.summary())
+
+    def _checked(self, design, reports, problem):
+        """Verilator is ready: add its warnings to the list and the diagram."""
+        if design is not self.design or self.lint is None:
+            return
+        self.lint.add_reports(reports)
+        n = self.lint.verilator
+        self._checker_note = f"with {n:,} warning{'s' * (n != 1)} of Verilator"
+        errors = sum(r.error for r in reports)
+        if problem:
+            self._checker_note = f"Verilator did not finish: {problem}"
+        elif errors:
+            self._checker_note += f", which stopped early because of {errors:,} error{'s' * (errors != 1)}"
+        self.messages.log(f"Lint: {self._checker_note}", error=bool(problem))
+        if self.lint_view.lint is None:          # emptied in the meantime
+            return
+        self.lint_view.show_lint(self.lint, self._checker_note)
+        self.info.setText(self.lint_view.summary())
+        self._color_domains()
+
+    def _color_mistakes(self):
+        def of_box(box):
+            if box.kind == "logic":
+                return self.lint.of_code(box.target.path)
+            return self.lint.of_boxes(box.paths) if box.kind in ("hier", "rtl") else []
+
+        def of_net(net):
+            status = self.lint.of_signals(net.paths or [s.hierarchicalPath for s in net.symbols])
+            return LEVELS.get(status)
+        self.diagram.show_domains(lambda box: [LEVELS[f.status] for f in of_box(box)[:1]], of_net,
+                                  lambda box: badge(of_box(box)))
+
+    def show_finding(self, finding):
+        """Show the code of a finding, in the instance that is open if it is one of those."""
+        here = self.here.path if self.here else None
+        module = self.design.find(here) if here in finding.paths else finding.hit.module
+        if module is None:                       # a package, for example
+            self.source.show_file(*finding.hit.where, "")
+            self.info.setText(html.escape(finding.what))
+            return
+        signals = [s for s in finding.signals if s.startswith(module.path + ".")] or finding.signals
+        box = next((b for b in finding.boxes if b.startswith(module.path + ".")), None)
+        self._reveal(module, signals, box)
+        self.source.show_file(*finding.hit.where, html.escape(module.module), module)
+        about = f"{finding.name}: {finding.what}" if finding.name else finding.what
+        self.info.setText(html.escape(f"{about}, in {module.path}"))
+
     def draw(self):
         if self.design is None:
             return
@@ -1402,6 +1505,7 @@ class Window(QMainWindow):
     def _update_actions(self):
         self.reload_action.setEnabled(self.design is not None)
         self.domains_action.setEnabled(self.design is not None)
+        self.lint_action.setEnabled(self.design is not None)
         self.activity_action.setEnabled(self.link is not None)
         self.back_action.setEnabled(bool(self.history))
         self.up_action.setEnabled(self.here is not None)
