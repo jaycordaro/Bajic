@@ -4,9 +4,10 @@ import html
 import re
 from datetime import datetime
 
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QTabWidget, QToolButton, QWidget
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor, QTextFormat
+from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QPlainTextEdit, QTabWidget, QToolButton,
+                             QWidget)
 
 from trace_view import TraceView
 
@@ -28,12 +29,41 @@ class Status(QLabel):
         super().setText(text)
 
 
+def _parts(block):
+    """The pieces of a block of text that have one format each."""
+    out, at = [], block.begin()
+    while not at.atEnd():
+        out.append(at.fragment())
+        at += 1
+    return out
+
+
+class _Window(QMainWindow):
+    """Holds a tab that was taken out of the panel."""
+    closing = pyqtSignal()
+
+    def __init__(self, title, actions):
+        super().__init__()
+        self.setWindowTitle(title)
+        self.resize(1200, 500)
+        self.addActions(actions)                 # so that their shortcuts work here too
+        QShortcut(QKeySequence.StandardKey.Close, self, self.close)
+
+    def closeEvent(self, event):
+        super().closeEvent(event)
+        self.closing.emit()
+
+
 class MessageView(QTabWidget):
     cleared = pyqtSignal(object)              # the tab that was emptied
+    moved = pyqtSignal(object, bool)          # a tab, whether it is in its own window now
 
     def __init__(self, font, colors, waves, flow, clocks, activity):
         super().__init__()
         self.colors, self._last = colors, None
+        self.away = {}                           # tab -> its _Window
+        self._places = {}                        # tab -> (index, title, geometry of its last window)
+        self.window_actions = []                 # set by the window
         self.setDocumentMode(True)
         self.traces = TraceView(font, colors)
         self.console = QPlainTextEdit(readOnly=True)
@@ -86,6 +116,72 @@ class MessageView(QTabWidget):
         for line in [*rest, *details]:
             self.console.appendHtml(f"<span{color}>{'&nbsp;' * 10}{shown(line)}</span>")
 
+    def recolor(self, swap):
+        """Give the lines in the console new colours; `swap` is from theme.change()."""
+        cursor = QTextCursor(self.console.document())
+        cursor.beginEditBlock()
+        block = self.console.document().begin()
+        while block.isValid():
+            for part in _parts(block):
+                new = swap.get(part.charFormat().foreground().color().rgba()) \
+                    if part.charFormat().hasProperty(QTextFormat.Property.ForegroundBrush) else None
+                if new:
+                    cursor.setPosition(part.position())
+                    cursor.setPosition(part.position() + part.length(), QTextCursor.MoveMode.KeepAnchor)
+                    change = QTextCharFormat()
+                    change.setForeground(new)
+                    cursor.mergeCharFormat(change)
+            block = block.next()
+        cursor.endEditBlock()
+
+    # ---- tabs in their own window
+    def detach(self, tab):
+        """Give a tab its own window. Closing that puts the tab back."""
+        if tab in self.away:
+            return
+        index = self.indexOf(tab)
+        title = self.tabText(index)
+        geometry = self._places[tab][2] if tab in self._places else None
+        self._places[tab] = index, title, geometry
+        window = self.away[tab] = _Window(f"{title} – Bajic", self.window_actions)
+        window.closing.connect(lambda: self.attach(tab))
+        self.removeTab(index)
+        window.setCentralWidget(tab)
+        tab.show()
+        if geometry:
+            window.restoreGeometry(geometry)
+        window.show()
+        self.moved.emit(tab, True)
+
+    def attach(self, tab):
+        """Put a tab back where it was, and show it."""
+        window = self.away.pop(tab, None)
+        if window is None:
+            return
+        index, title, _ = self._places[tab]
+        self._places[tab] = index, title, window.saveGeometry()
+        window.takeCentralWidget()
+        self.insertTab(index, tab, title)
+        self.open(tab)
+        window.hide()
+        window.deleteLater()
+        self.moved.emit(tab, False)
+
+    def attach_all(self):
+        for tab in list(self.away):
+            self.attach(tab)
+
+    def tell(self, text):
+        """Show a message in the windows, too: the main window may be behind them."""
+        for window in self.away.values():
+            window.statusBar().showMessage(text)
+
     def open(self, tab):
+        if tab in self.away:
+            window = self.away[tab]
+            window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+            window.show()
+            window.raise_()
+            return
         self.setCurrentWidget(tab)
         self.show()

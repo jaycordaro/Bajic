@@ -4,7 +4,8 @@ import html
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen,
                          QPolygonF)
-from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QLabel, QMenu
+from PyQt6.QtWidgets import (QGraphicsItem, QGraphicsScene, QGraphicsTextItem, QGraphicsView, QLabel,
+                             QMenu)
 
 import gates
 import theme
@@ -343,6 +344,14 @@ class Diagram(QGraphicsView):
         self.legend.linkActivated.connect(lambda _: self.plain_wanted.emit())
         self.legend.move(10, 8)
         self.legend.hide()
+
+    def recolor(self):
+        """After a change of the colours. The legend is up to show_domains()."""
+        self.setBackgroundBrush(self.colors["canvas"])
+        for item in self.scene().items():
+            if isinstance(item, QGraphicsTextItem):
+                item.setDefaultTextColor(self.colors["dim"])
+        self.viewport().update()
 
     # ---- building
     def show_contents(self, contents, clocks=True):

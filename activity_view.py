@@ -79,9 +79,9 @@ class ActivityView(QWidget):
 
         self.title = QLabel()
         self.title.setMinimumWidth(1)
-        self.part = QCheckBox("From marker to cursor")
-        self.part.setToolTip("Look only at the time between the marker and the cursor of the waves, for "
-                             "example to leave out the reset. Shift+click in the waves sets the marker")
+        self.part = QCheckBox("Between cursors 1 and 2")
+        self.part.setToolTip("Look only at the time between Cursor 1 and Cursor 2 of the waves, for "
+                             "example to leave out the reset")
         self.again = QPushButton("Update")
         self.again.setToolTip("Read the recording again, for the time chosen now")
         self.again.clicked.connect(self.wanted)

@@ -1,4 +1,4 @@
-"""The panel at the bottom: recorded signals over time, with a cursor."""
+"""The panel at the bottom: recorded signals over time, with cursors."""
 import html
 import math
 from dataclasses import dataclass
@@ -10,8 +10,11 @@ from PyQt6.QtWidgets import (QAbstractScrollArea, QCheckBox, QHBoxLayout, QLabel
                              QToolButton, QVBoxLayout, QWidget)
 
 import waves
+from clock_view import swatch
 
 ROW, CURVE, RULER = 22, 72, 24
+STRIP = 20                                    # below the ruler, for the times between cursors
+CURSORS = 3
 RADIXES = [("Natural (names, else hex)", ""), ("Hexadecimal", waves.HEX),
            ("Unsigned decimal", waves.UNSIGNED), ("Signed decimal", waves.SIGNED),
            ("Binary", waves.BINARY)]
@@ -31,7 +34,8 @@ class Row:
 
 
 class WaveCanvas(QAbstractScrollArea):
-    cursor_moved = pyqtSignal()
+    cursor_moved = pyqtSignal()               # or another one was selected, placed or removed
+    said = pyqtSignal(str)
     chosen = pyqtSignal(object)               # Row, double-clicked
     driver_wanted = pyqtSignal(object)        # Row
     flow_wanted = pyqtSignal(object, bool)    # Row, and whether to look for the origin of an X
@@ -41,7 +45,8 @@ class WaveCanvas(QAbstractScrollArea):
         self.colors = colors
         self.dump, self.rows, self.current = None, [], None
         self.start, self.per = 0.0, 1.0       # time at the left edge, and time per pixel
-        self.cursor = self.marker = None
+        self.cursors = [None] * CURSORS       # their times; None if not placed
+        self.active = 0                       # the one that clicks and keys move
         self.names, self.values = 200, 110    # widths of the two columns
         self._drag = None
         self._fitted = True
@@ -55,15 +60,30 @@ class WaveCanvas(QAbstractScrollArea):
         self.horizontalScrollBar().valueChanged.connect(self._scrolled)
         self.verticalScrollBar().valueChanged.connect(lambda _: self.viewport().update())
 
+    @property
+    def cursor(self):
+        """The time of the selected cursor; its values are shown everywhere."""
+        return self.cursors[self.active]
+
+    @property
+    def top(self):
+        """Where the signals begin."""
+        return RULER + STRIP * (len(self.placed()) > 1)
+
+    def placed(self):
+        """[(time, number)] of the cursors, from left to right."""
+        return sorted((t, n) for n, t in enumerate(self.cursors) if t is not None)
+
     # ---- what is shown
     def show_dump(self, dump):
         """Show another file; the rows are set by the owner."""
         same = self.dump is not None and dump is not None and self.cursor is not None \
-            and dump.start <= self.cursor <= dump.end and dump.scale == self.dump.scale
+            and all(dump.start <= t <= dump.end for t, _ in self.placed()) \
+            and dump.scale == self.dump.scale
         self.dump = dump
         if not same:
-            self.cursor = dump.start if dump else None
-            self.marker = None
+            self.cursors = [dump.start if dump else None] + [None] * (CURSORS - 1)
+            self.active = 0
             self.fit()
         self._layout()
 
@@ -111,7 +131,7 @@ class WaveCanvas(QAbstractScrollArea):
     def _layout(self):
         """Set the scroll bars after a change of the view or the rows."""
         self._limit()
-        bar, view = self.verticalScrollBar(), self.viewport().height() - RULER
+        bar, view = self.verticalScrollBar(), self.viewport().height() - self.top
         bar.setPageStep(max(view, 1))
         bar.setSingleStep(ROW)
         bar.setRange(0, max(0, round(sum(r.height for r in self.rows)) - view))
@@ -153,22 +173,53 @@ class WaveCanvas(QAbstractScrollArea):
             self._layout()
         self.viewport().update()
         if time != self.cursor:
-            self.cursor = time
+            self.cursors[self.active] = time
             self.cursor_moved.emit()
 
-    def set_marker(self, time):
-        self.marker = time
-        self.viewport().update()
+    def select_cursor(self, n):
+        """Make a cursor the one that moves. A new one starts where the selected one is."""
+        if self.dump is None:
+            return
+        if self.cursors[n] is None:
+            self.cursors[n] = self.cursor
+        self.active = n
+        self._layout()                           # the strip may have come
+        self.set_cursor(self.cursor, reveal=True)
+        self.cursor_moved.emit()
+
+    def remove_cursor(self, n):
+        """Take a cursor away, unless it is the only one."""
+        if self.cursors[n] is None or len(self.placed()) == 1:
+            return
+        gone, self.cursors[n] = self.cursors[n], None
+        if n == self.active:                     # the closest one is next
+            self.active = min(self.placed(), key=lambda c: abs(c[0] - gone))[1]
+        self._layout()
         self.cursor_moved.emit()
 
     def step(self, forward):
         """Move the cursor to the next or previous change of the selected signal."""
         row = self.current
-        if self.dump is None or row is None or row.signal is None:
+        if self.dump is None:
             return
-        time = (row.signal.wave.after if forward else row.signal.wave.before)(self.cursor)
-        if time is not None:
-            self.set_cursor(time, reveal=True)
+        if row is None or row.signal is None:
+            self.said.emit("Click a signal in the waves first: the cursor goes to its changes")
+            return
+        wave = row.signal.wave
+        # Some values are recorded again although they stay the same.
+        if forward:
+            i = wave.index(self.cursor)
+            old, i = wave.bits(i) if i >= 0 else None, wave.next(i)
+            while i is not None and wave.bits(i) == old:
+                i = wave.next(i)
+        else:
+            i = wave.index_before(self.cursor)
+            while i >= 0 and (before := wave.prev(i)) >= 0 and wave.bits(before) == wave.bits(i):
+                i = before
+        if i is None or i < 0:
+            self.said.emit(f"{row.path} does not change {'after' if forward else 'before'} the cursor")
+        else:
+            self.set_cursor(wave.time(i), reveal=True)
 
     def _snap(self, x, row):
         """The time at x, or that of a change of the row close to it."""
@@ -180,7 +231,7 @@ class WaveCanvas(QAbstractScrollArea):
 
     # ---- mouse and keys
     def _row_at(self, y):
-        y += self.verticalScrollBar().value() - RULER
+        y += self.verticalScrollBar().value() - self.top
         for row in self.rows:
             if 0 <= y < row.height:
                 return row
@@ -195,24 +246,29 @@ class WaveCanvas(QAbstractScrollArea):
             if abs(x - edge) <= 3:
                 self._drag = name
                 return
-        row = self._row_at(y) if y >= RULER else None
+        n = self._flag_at(event.position())
+        if n is not None:
+            self._drag = "cursor"
+            self.select_cursor(n)
+            return
+        row = self._row_at(y) if y >= self.top else None
         if row:
             self.current = row
             self.viewport().update()
         if x < self._left():
             self._drag = "row" if row else None
         elif self.dump:
-            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-                self.set_marker(self._snap(x, row))
-            else:
-                self._drag = "cursor"
-                self.set_cursor(self._snap(x, row))
+            time = self._snap(x, row)
+            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier and None in self.cursors:
+                self.select_cursor(self.cursors.index(None))
+            self._drag = "cursor"
+            self.set_cursor(time)
 
     def mouseMoveEvent(self, event):
         x, y = event.position().x(), event.position().y()
         if self._drag == "cursor":
             x = min(max(x, self._left()), self.viewport().width())
-            self.set_cursor(self._snap(x, self._row_at(y) if y >= RULER else None))
+            self.set_cursor(self._snap(x, self._row_at(y) if y >= self.top else None))
         elif self._drag == "names":
             self.names = min(max(x, 60), self.viewport().width() - self.values - 100)
             self._layout()
@@ -220,7 +276,7 @@ class WaveCanvas(QAbstractScrollArea):
             self.values = min(max(x - self.names, 40), self.viewport().width() - self.names - 100)
             self._layout()
         elif self._drag == "row":
-            over = self._row_at(y) if y >= RULER else None
+            over = self._row_at(y) if y >= self.top else None
             if over and over is not self.current:
                 at = self.rows.index(over)
                 self.rows.remove(self.current)
@@ -236,7 +292,7 @@ class WaveCanvas(QAbstractScrollArea):
 
     def mouseDoubleClickEvent(self, event):
         row = self._row_at(event.position().y())
-        if row and event.position().x() < self._left() and event.position().y() >= RULER:
+        if row and event.position().x() < self._left() and event.position().y() >= self.top:
             self.chosen.emit(row)
         else:
             self.mousePressEvent(event)
@@ -264,7 +320,7 @@ class WaveCanvas(QAbstractScrollArea):
             self.zoom(1 + event.value(), event.position().x())
             return True
         if event.type() == QEvent.Type.ToolTip:
-            row = self._row_at(event.pos().y()) if event.pos().y() >= RULER else None
+            row = self._row_at(event.pos().y()) if event.pos().y() >= self.top else None
             inside = row and event.pos().x() < self._left()
             self.viewport().setToolTip(html.escape(self._tip(row)) if inside else "")
         return super().viewportEvent(event)
@@ -292,7 +348,7 @@ class WaveCanvas(QAbstractScrollArea):
             self.current = self.rows[at]
             top = sum(r.height for r in self.rows[:at])
             bar = self.verticalScrollBar()
-            view = self.viewport().height() - RULER
+            view = self.viewport().height() - self.top
             bar.setValue(min(max(bar.value(), top + self.current.height - view), top))
             self.viewport().update()
         elif key in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete) and self.current:
@@ -307,6 +363,8 @@ class WaveCanvas(QAbstractScrollArea):
             self.flow_wanted.emit(self.current, key == Qt.Key.Key_X)
         elif key == Qt.Key.Key_F:
             self.fit()
+        elif Qt.Key.Key_1 <= key < Qt.Key.Key_1 + CURSORS:
+            self.select_cursor(key - Qt.Key.Key_1)
         else:
             super().keyPressEvent(event)
 
@@ -317,7 +375,14 @@ class WaveCanvas(QAbstractScrollArea):
         self._layout()
 
     def contextMenuEvent(self, event):
-        row = self._row_at(event.pos().y()) if event.pos().y() >= RULER else None
+        n = self._flag_at(QPointF(event.pos()))
+        if n is not None:
+            menu = QMenu(self)
+            menu.addAction(f"Remove Cursor {n + 1}", lambda: self.remove_cursor(n)).setEnabled(
+                len(self.placed()) > 1)
+            menu.exec(event.globalPos())
+            return
+        row = self._row_at(event.pos().y()) if event.pos().y() >= self.top else None
         if row:
             self.current = row
             self.viewport().update()
@@ -371,10 +436,10 @@ class WaveCanvas(QAbstractScrollArea):
         p.fillRect(0, 0, w, h, c["editor"])
         p.setFont(self.small)
         ticks = self._ticks(p, w, h) if self.dump else []
-        y = RULER - self.verticalScrollBar().value()
-        p.setClipRect(QRectF(0, RULER, w, h - RULER))
+        y = self.top - self.verticalScrollBar().value()
+        p.setClipRect(QRectF(0, self.top, w, h - self.top))
         for row in self.rows:
-            if y + row.height > RULER and y < h:
+            if y + row.height > self.top and y < h:
                 self._paint_row(p, row, y, w)
             y += row.height
         p.setClipping(False)
@@ -385,19 +450,76 @@ class WaveCanvas(QAbstractScrollArea):
             p.drawText(QPointF(x + 3, RULER - 8), text)
         p.setPen(QPen(c["port"], 1))
         p.drawLine(QPointF(0, RULER), QPointF(w, RULER))
+        if self.top > RULER:
+            p.fillRect(QRectF(0, RULER + 1, w, STRIP), c["canvas"])
+            p.drawLine(QPointF(0, self.top), QPointF(w, self.top))
         p.drawLine(QPointF(self.names, 0), QPointF(self.names, h))
         p.drawLine(QPointF(left, 0), QPointF(left, h))
-        for time, color, style in ((self.marker, "dim", Qt.PenStyle.DashLine),
-                                   (self.cursor, "hot", Qt.PenStyle.SolidLine)):
-            if time is not None and self.dump and left <= self._x(time) <= w:
-                p.setPen(QPen(c[color], 1.3, style))
-                p.drawLine(QPointF(self._x(time), 4), QPointF(self._x(time), h))
+        if self.dump:
+            self._paint_cursors(p, w, h)
         if not self.rows:
             p.setPen(c["dim"])
-            p.drawText(QRectF(0, RULER, w, h - RULER), Qt.AlignmentFlag.AlignCenter,
+            p.drawText(QRectF(0, self.top, w, h - self.top), Qt.AlignmentFlag.AlignCenter,
                        "Right-click a wire, a box or a name in the source and choose "
                        "“Add to the waves”" if self.dump else
                        "Open the VCD or FST file of a simulation to see its signals here")
+
+    def _flags(self):
+        """[(number, QRectF)] of the labels at the top of the cursors, side by side at the same time."""
+        flags, free = [], -math.inf
+        for time, n in self.placed():
+            x = self._x(time)
+            if self._left() <= x <= self.viewport().width():
+                x = max(x, free)
+                flags.append((n, QRectF(x, 2, 13, 14)))
+                free = x + 14
+        return flags
+
+    def _flag_at(self, pos):
+        return next((n for n, rect in self._flags() if rect.contains(pos)), None) if self.dump else None
+
+    def _paint_cursors(self, p, w, h):
+        c, left, center = self.colors, self._left(), Qt.AlignmentFlag.AlignCenter
+        placed = self.placed()
+        for time, n in sorted(placed, key=lambda t: t[1] == self.active):       # the selected one on top
+            x, on = self._x(time), n == self.active
+            if left <= x <= w:
+                p.setPen(QPen(c[f"cursor{n + 1}"], 2,
+                              Qt.PenStyle.SolidLine if on else Qt.PenStyle.DashLine))
+                p.drawLine(QPointF(x, 2), QPointF(x, h))
+        for n, rect in self._flags():
+            color = c[f"cursor{n + 1}"]
+            p.setPen(QPen(color, 1))
+            p.setBrush(color if n == self.active else c["canvas"])
+            p.drawRect(rect)
+            p.setPen(c["canvas"] if n == self.active else color)
+            p.drawText(rect, center, str(n + 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        free = left + 2                          # where the next box can begin
+        y, middle = RULER + 2, RULER + STRIP / 2 + 0.5
+        for (start, _), (end, _) in zip(placed, placed[1:]):
+            a, b = max(self._x(start), left), min(self._x(end), w)
+            if start == end or a > w or b < left:
+                continue
+            text = self.dump.time_text(end - start)
+            wide = self.metrics.horizontalAdvance(text) + 12
+            x = max(min((a + b - wide) / 2, w - wide - 2), free)
+            p.setPen(QPen(c["dim"], 1))
+            for tip, edge, there in ((a, x, start), (b, x + wide, end)):
+                if abs(edge - tip) < 8 or not a <= edge <= b:
+                    continue                     # no room for an arrow
+                p.drawLine(QPointF(tip, middle), QPointF(edge, middle))
+                if left <= self._x(there) <= w:  # not at the edge of the window
+                    back = 5 if edge > tip else -5
+                    p.drawLine(QPointF(tip, middle), QPointF(tip + back, middle - 3))
+                    p.drawLine(QPointF(tip, middle), QPointF(tip + back, middle + 3))
+            box = QRectF(x, y, wide, STRIP - 4)
+            p.setBrush(c["editor"])
+            p.drawRect(box)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(c["text"])
+            p.drawText(box, center, text)
+            free = x + wide + 3
 
     def _ticks(self, p, w, h):
         """Draw the vertical lines; returns (x, text) for the ruler."""
@@ -411,7 +533,7 @@ class WaveCanvas(QAbstractScrollArea):
         ticks, time = [], math.ceil(self.start / step) * step
         p.setPen(QPen(self.colors["port"], 1))
         while (x := self._x(time)) < w:
-            p.drawLine(QPointF(x, RULER), QPointF(x, h))
+            p.drawLine(QPointF(x, self.top), QPointF(x, h))
             ticks.append((x, self.dump.time_text(time)))
             time += step
         return ticks
@@ -432,7 +554,7 @@ class WaveCanvas(QAbstractScrollArea):
         if row.signal is None:
             return
         p.save()
-        p.setClipRect(QRectF(self._left(), max(y, RULER), w - self._left(), height),
+        p.setClipRect(QRectF(self._left(), max(y, self.top), w - self._left(), height),
                       Qt.ClipOperation.IntersectClip)
         self._paint_wave(p, row, y, w)
         p.restore()
@@ -545,6 +667,7 @@ class WaveView(QWidget):
     reload_wanted = pyqtSignal()
     scope_wanted = pyqtSignal()
     close_wanted = pyqtSignal()
+    window_wanted = pyqtSignal()              # its own window, or back into the panel
     moved = pyqtSignal()                      # the cursor, or whether values are to be shown
 
     def __init__(self, colors):
@@ -574,19 +697,46 @@ class WaveView(QWidget):
         bar.addWidget(self.open)
         bar.addWidget(self.file)
         bar.addWidget(self.note, 1)
+        self.cursor_buttons = []
+        for n in range(CURSORS):
+            b = QToolButton(autoRaise=True, checkable=True)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            b.clicked.connect(lambda _, n=n: self._cursor_button(n))
+            self.cursor_buttons.append(b)
+            bar.addWidget(b)
+        self.recolor()
+        self.drop = QToolButton(text="Remove", autoRaise=True)
+        self.drop.clicked.connect(lambda: self.canvas.remove_cursor(self.canvas.active))
+        bar.addWidget(self.drop)
+        bar.addSpacing(10)
         bar.addWidget(self.time)
+        bar.addSpacing(6)
+        self.jogs = []
         for text, tip, slot in (
-                ("◀", "Previous change of the selected signal (left arrow)",
+                ("⇤", "Move the cursor to the previous change of the selected signal (left arrow)",
                  lambda: self.canvas.step(False)),
-                ("▶", "Next change of the selected signal (right arrow)",
+                ("⇥", "Move the cursor to the next change of the selected signal (right arrow)",
                  lambda: self.canvas.step(True)),
                 ("−", "Zoom out", lambda: self.canvas.zoom(0.5)),
                 ("+", "Zoom in at the cursor", lambda: self.canvas.zoom(2)),
                 ("Fit", "Show the whole simulation (F)", self.canvas.fit)):
             b = QToolButton(text=text, autoRaise=True, toolTip=tip)
             b.clicked.connect(lambda _, s=slot: s())
+            if text in "⇤⇥":
+                large = QFont(b.font())
+                large.setPointSizeF(large.pointSizeF() * 1.35)
+                b.setFont(large)
+                self.jogs.append(b)
             bar.addWidget(b)
+            if text == "⇥":
+                bar.addSpacing(10)
+        bar.addSpacing(10)
         bar.addWidget(self.annotate)
+        bar.addSpacing(10)
+        self.place = QToolButton(autoRaise=True)
+        self.place.clicked.connect(self.window_wanted)
+        bar.addWidget(self.place)
+        self.show_place(False)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -601,6 +751,12 @@ class WaveView(QWidget):
     @property
     def cursor(self):
         return self.canvas.cursor
+
+    def show_place(self, away):
+        """Say on the button what it does: `away` if this is in its own window."""
+        self.place.setText("Put back" if away else "Detach")
+        self.place.setToolTip("Put the waves back into the panel at the bottom" if away else
+                              "Open the waves in their own window")
 
     def show_dump(self, dump, note=""):
         self.open.setVisible(dump is None)
@@ -631,12 +787,36 @@ class WaveView(QWidget):
         self.rows.clear()
         self.canvas.changed()
 
+    def recolor(self):
+        """After a change of the colours."""
+        for n, b in enumerate(self.cursor_buttons):
+            b.setIcon(swatch(self.canvas.colors[f"cursor{n + 1}"]))
+        self.canvas.viewport().update()
+
+    def _cursor_button(self, n):
+        self.canvas.select_cursor(n)
+        self._moved()                            # the button must look selected again
+        self.canvas.setFocus()                   # for the arrow keys
+
     def _moved(self):
         c = self.canvas
         text = ""
         if c.dump and c.cursor is not None:
             text = f"<b>{c.dump.time_text(c.cursor)}</b>"
-            if c.marker is not None:
-                text += f" &nbsp; {c.dump.time_text(abs(c.cursor - c.marker))} from the marker"
         self.time.setText(text)
+        for n, b in enumerate(self.cursor_buttons):
+            time = c.cursors[n]
+            b.setEnabled(c.dump is not None)
+            b.setChecked(c.dump is not None and n == c.active)
+            bold = QFont(b.font())               # in some styles a checked button looks like the others
+            bold.setBold(b.isChecked())
+            b.setFont(bold)
+            b.setText(f"Cursor {n + 1}" if time is not None or c.dump is None else f"+ Cursor {n + 1}")
+            b.setToolTip(f"Place Cursor {n + 1} ({n + 1}). It starts at the selected cursor; click in the waves "
+                         "to move it" if time is None else
+                         f"Cursor {n + 1} is at {c.dump.time_text(time)}. Select it to move it ({n + 1})")
+        self.drop.setEnabled(len(c.placed()) > 1)
+        self.drop.setToolTip(f"Remove Cursor {c.active + 1}, the selected one")
+        for b in self.jogs:
+            b.setEnabled(c.dump is not None)
         self.moved.emit()
