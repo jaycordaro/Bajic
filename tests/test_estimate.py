@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 
@@ -182,6 +183,16 @@ def test_known_sizes(window, tmp_path):
     e = result(window, "t.gen[0].u")
     assert (e.gates, e.depth, e.start) == (0, 0, None)
     assert list(rows(window)) == ["Register bits", "Gates", "NAND2 equivalents", "Depth"]
+
+
+@needs_yosys
+@pytest.mark.skipif(os.name == "nt", reason="needs a shell")
+def test_native_yosys(native, window):
+    window.open([str(SOC)])
+    e = result(window, "soc_top.u_cpu")
+    assert e.start.name.partition("[")[0].endswith("uop") and e.start.where[0].endswith("cpu.sv")
+    window.show_end(e.start)
+    assert "always_ff" in window.source.editor.textCursor().block().text()
 
 
 @needs_yosys

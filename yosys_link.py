@@ -5,10 +5,12 @@
     compiler.failed.connect(...)         # model.Module, reason
     compiler.start(module)               # as a schematic; or compiler.start(module, GATES)
     compiler.output("adders.json")       # when done: another netlist that the script wrote
+    compiler.locate(name)                # the real path of a file that the netlist names
 
 The whole design is elaborated, so that the module gets the parameters and interfaces of its place in
 it. If other code stops that, the module is compiled alone where this gives the same result.
 """
+import functools
 import importlib.util
 import json
 import os
@@ -17,7 +19,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QProcess, QTemporaryDir, pyqtSignal
+from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QTemporaryDir, pyqtSignal
 
 from model import K, Module, _children
 
@@ -90,6 +92,9 @@ techmap -map adder.v t:$fa
 techmap
 opt -fast
 """ + _MAP + "write_json -selected adders.json\n"
+
+# The Python build of Yosys sees an empty folder in place of /tmp. It gets the real one with this name.
+_TMP, _TMP_NAME = "/tmp", "/bajic-tmp"
 
 
 def programs():
@@ -173,8 +178,25 @@ def stubs(design):
     return text
 
 
-def options(module, alone=False):
-    """The slang options that read the design, one on each line."""
+def _mounts(folder):
+    """$YOWASP_MOUNT: the folders that the Python build sees. As without it, but with _TMP_NAME, and with
+    the working `folder` as the root, because relative names start there."""
+    places = [f"/={folder}", f"{_TMP_NAME}={_TMP}"]
+    for d in sorted(os.scandir("/"), key=lambda d: d.name):
+        if d.path != _TMP and d.is_dir() and os.access(d.path, os.R_OK | os.X_OK) and not set(d.name) & set(":="):
+            places.append(f"{d.path}={d.path}")
+    return ":".join(places)
+
+
+def _needs_mounts(program, design, folder):
+    """Whether this is the Python build, and it would not find files of the design."""
+    return ("yowasp" in " ".join(program) and "YOWASP_MOUNT" not in os.environ and ":" not in folder
+            and any(str(p).startswith(_TMP + "/") or str(p) == _TMP
+                    for p in [*design.files, *(Path(d).resolve() for d in design.incdirs)]))
+
+
+def options(module, alone=False, rename=str):
+    """The slang options that read the design, one on each line. `rename(path)`: its name for Yosys."""
     design = module.design
     top = module.module if alone else module.path.split(".")[0]
     lines = ["--threads 1",              # the build of Yosys for Python has no threads
@@ -185,26 +207,40 @@ def options(module, alone=False):
     if alone:
         lines += [f"-G {_quote(f'{name}={value}')}" for name, value in module.overrides().items()]
     lines += [f"-D {_quote(d)}" for d in design.defines]
-    lines += [f"-I {_quote(Path(d).resolve())}" for d in design.incdirs]
-    lines += [_quote(f) for f in design.files]
+    lines += [f"-I {_quote(rename(Path(d).resolve()))}" for d in design.incdirs]
+    lines += [_quote(rename(f)) for f in design.files]
     return "\n".join(lines) + "\n"
 
 
-def source_file(design, name):
-    """The real path of a file as Yosys names it: its Python build drops the leading slash."""
+def _renamed(path):
+    """The name of a file for the Python build, if it has _mounts()."""
+    path = str(path)
+    return _TMP_NAME + path[len(_TMP):] if path == _TMP or path.startswith(_TMP + "/") else path
+
+
+def source_file(design, name, folder):
+    """The real path of a file as Yosys names it: relative to the `folder` it ran in, or without the
+    leading slash if it is the Python build."""
     if os.path.isabs(name):
         return name
-    return next((f for f in design.files if f.lstrip("/") == name), "/" + name)
+    whole = "/" + name
+    if whole.startswith(_TMP_NAME + "/"):
+        whole = _TMP + whole[len(_TMP_NAME):]
+    beside = os.path.normpath(os.path.join(folder, name))
+    if whole in design.files or beside not in design.files and not name.startswith(".."):
+        return whole
+    return beside
 
 
-def _reason(design, output):
+def _reason(design, output, locate):
     """The errors in Yosys's output, with full file names."""
     lines = [line for line in dict.fromkeys(output.splitlines()) if "ERROR" in line]
     if len(lines) > 1:
         lines = [line for line in lines if "see full log for details" not in line]
-    for f in design.files:
-        lines = [re.sub(rf"^/?{re.escape(f.lstrip('/'))}:", f"{Path(f).name}:", line)
-                 for line in lines]
+
+    def short(m):
+        return Path(m[1]).name if locate(m[1]) in design.files else m[1]
+    lines = [re.sub(r"^(.+?)(?=:\d)", short, line) for line in lines]
     more = f"\n… and {len(lines) - 8} more" if len(lines) > 8 else ""
     return "\n".join(lines[:8]) + more or output.strip()[-1000:] or "Yosys stopped without a message"
 
@@ -218,6 +254,7 @@ class Compiler(QObject):
         self._process = self._folder = None
         self.script = SCHEMATIC
         self._stubs = (None, "")                 # for which design, text
+        self.locate = str
 
     @property
     def running(self):
@@ -255,8 +292,11 @@ class Compiler(QObject):
         if self._stubs[0] is not design:
             self._stubs = design, stubs(design)
         self._folder = QTemporaryDir()
-        folder = Path(self._folder.path())
-        text = options(module, alone)
+        folder = Path(self._folder.path()).resolve()
+        self.locate = functools.cache(lambda name: source_file(design, name, str(folder)))
+        program, *arguments = self._programs[0]
+        mounts = _needs_mounts(self._programs[0], design, str(folder))
+        text = options(module, alone, _renamed if mounts else str)
         if self._stubs[1]:
             (folder / "stubs.sv").write_text(self._stubs[1], encoding="utf-8")
             text += "stubs.sv\n"
@@ -268,13 +308,16 @@ class Compiler(QObject):
 
         process = self._process = QProcess(self)
         process.setWorkingDirectory(str(folder))
+        if mounts:
+            environment = QProcessEnvironment.systemEnvironment()
+            environment.insert("YOWASP_MOUNT", _mounts(folder))
+            process.setProcessEnvironment(environment)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.finished.connect(lambda code, status: self._finished(
             module, alone, code == 0 and status == QProcess.ExitStatus.NormalExit))
         process.errorOccurred.connect(
             lambda error: error == QProcess.ProcessError.FailedToStart
             and self._finished(module, alone, False, process.errorString()))
-        program, *arguments = self._programs[0]
         process.start(program, [*arguments, "-Q", "-q", "-s", "script.ys"])
 
     def _finished(self, module, alone, ok, problem=""):
@@ -305,7 +348,7 @@ class Compiler(QObject):
                              "Its logic is included when you choose that module.")
             return
         if alone or "." not in module.path or not can_stand_alone(module):
-            self.failed.emit(module, self._why or _reason(module.design, output))
+            self.failed.emit(module, self._why or _reason(module.design, output, self.locate))
             return
-        self._why = _reason(module.design, output)
+        self._why = _reason(module.design, output, self.locate)
         self._run(module, alone=True)

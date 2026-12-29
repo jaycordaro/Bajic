@@ -12,6 +12,8 @@ import re
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 
+from netlist import declarations, places
+
 _GATE = re.compile(r"\$_(NAND|NOR|NOT|AND|OR|XOR|XNOR|ANDNOT|ORNOT|MUX|NMUX|BUF|TBUF)_$")
 _LATCH = re.compile(r"\$_(DLATCH|SR)\w*_$")
 _REGISTER = re.compile(r"\$_\w*FF\w*_$")
@@ -71,6 +73,7 @@ class _Reader:
         # The registers before they became library cells, which have the same names as those.
         self.before = registers and registers["cells"]
         self.names_before = registers and self._names(registers)
+        self.declared = declarations(data) | (declarations(registers) if registers else set())
 
     @staticmethod
     def _names(data):
@@ -265,12 +268,9 @@ class _Reader:
         return End(shown, kind, module, symbols, where=where)
 
     def _where(self, src):
-        """The first place in Yosys's file:line.column-line.column|... that is in the design."""
-        for place in src.split("|"):
-            m = re.match(r"(.*?):(\d+)\.\d+", place)
-            if m and self.locate(m[1]) in self.module.design.files:
-                return self.locate(m[1]), int(m[2])
-        return None
+        """The first of the places() that is in the design, or None."""
+        return next(((self.locate(file), line) for file, line in places(src, self.declared)
+                     if self.locate(file) in self.module.design.files), None)
 
 
 def read(data, module, index, locate=lambda file: file, library=None, registers=None):

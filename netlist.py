@@ -167,6 +167,20 @@ class _Named:
         return _span(self.base, self.lo + lo, self.lo + hi, self.declared)
 
 
+def declarations(data):
+    """The places where the signals of a netlist are declared, as Yosys writes them."""
+    return {place for n in data["netnames"].values()
+            for place in n.get("attributes", {}).get("src", "").split("|")}
+
+
+def places(src, declared):
+    """[(file, line)] from Yosys's file:line.column-line.column|... Some builds also name the declaration
+    of a register, before the code that writes it. It is left out, unless there is nothing else."""
+    found = src.split("|")
+    found = [p for p in found if p not in declared] or found
+    return [(m[1], int(m[2])) for p in found if (m := re.match(r"(.*?):(\d+)\.\d+", p))]
+
+
 class Netlist:
     def __init__(self, data, module, symbols=lambda name: [], locate=lambda file: file):
         """`symbols(name)`: slang symbols of a signal. `locate(file)`: the real path of a file."""
@@ -180,6 +194,7 @@ class Netlist:
         self._symbols = {}
         self._ranges = {}            # signal -> (left, right)
         self._cells = data["cells"]
+        self._declared = declarations(data)
 
         for name, n in data["netnames"].items():
             if not n.get("hide_name"):
@@ -377,9 +392,8 @@ class Netlist:
                    symbol=_symbol(kind[1:], cell["connections"], pins))
 
     def _where(self, src):
-        """(file, line) from Yosys's file:line.column-line.column|..."""
-        m = re.match(r"(.*?):(\d+)\.\d+", src.split("|")[0])
-        return (self.locate(m[1]), int(m[2])) if m else None
+        """The first of the places(), or None."""
+        return next(((self.locate(file), line) for file, line in places(src, self._declared)), None)
 
     # ---- what a wire without a name is
     def _describe(self, nets):
