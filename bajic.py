@@ -702,9 +702,7 @@ class Window(QMainWindow):
         self.stop.hide()
         self.info.setText("")
         self.messages.log(f"Yosys compiled {module.module} in {time.monotonic() - self._since:.1f} s")
-
-        def locate(file):
-            return yosys_link.source_file(self.design, file)
+        locate = self.compiler.locate
         if self._estimating:
             self._estimating = None
             try:

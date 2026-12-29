@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 
@@ -213,6 +214,41 @@ def test_can_stand_alone(tmp_path):
     assert {n: yosys_link.can_stand_alone(design.find("t." + n))
             for n in ("typed", "sized", "b1", "b2")} == \
         {"typed": False, "sized": True, "b1": True, "b2": False}
+
+
+class Files:
+    def __init__(self, *files):
+        self.files = files
+
+
+@pytest.mark.parametrize("name, path", [
+    ("home/ann/rtl/a.sv", "/home/ann/rtl/a.sv"),               # the Python build
+    ("bajic-tmp/x/a.sv", "/tmp/x/a.sv"),                       # the same, with _mounts()
+    ("/home/ann/rtl/a.sv", "/home/ann/rtl/a.sv"),
+    ("../../home/ann/rtl/a.sv", "/home/ann/rtl/a.sv"),         # a native build
+    ("../x/a.sv", "/tmp/x/a.sv"),
+    ("deep/a.sv", "/tmp/work/deep/a.sv"),
+    ("../other/a.sv", "/tmp/other/a.sv"), ("stubs.sv", "/stubs.sv")])      # not in the design
+def test_file_names_of_yosys(name, path):
+    design = Files("/tmp/other/b.sv", "/home/ann/rtl/a.sv", "/tmp/x/a.sv", "/tmp/work/deep/a.sv")
+    assert yosys_link.source_file(design, name, "/tmp/work") == path
+
+
+def test_errors_name_files_without_their_folder():
+    design = Files("/home/ann/a b/t.sv")
+
+    def reason(line):
+        return yosys_link._reason(design, line, lambda n: yosys_link.source_file(design, n, "/tmp/work"))
+    for name in ("home/ann/a b/t.sv", "/home/ann/a b/t.sv", "../../home/ann/a b/t.sv"):
+        assert reason(f"{name}:2: ERROR: no") == "t.sv:2: ERROR: no"
+    assert reason("share/x.v:2: ERROR: no") == "share/x.v:2: ERROR: no"
+
+
+def test_code_of_a_register_not_its_declaration():
+    declared = netlist.declarations({"netnames": {"q": {"attributes": {"src": "a.sv:3.5-3.6"}}, "n": {}}})
+    assert netlist.places("a.sv:3.5-3.6|a.sv:7.3-9.6|b.sv:1.1", declared) == [("a.sv", 7), ("b.sv", 1)]
+    assert netlist.places("a.sv:3.5-3.6", declared) == [("a.sv", 3)]
+    assert netlist.places("", declared) == []
 
 
 # ---- in the window, with Yosys
@@ -458,6 +494,36 @@ def test_bits_are_numbered_as_declared(window, tmp_path):
     assert found == {"A = a[5]", "B = u[1]", "A = u[2:5]", "A = n[2:1]",
                      "a[5:4] = 2'h1", "a[7:6] = a[5:4]", "u[0:1] = 2'h2", "u[2:3] = u[6:7]"}
     assert {"z[13:12] = 2'h2", "z[15:14] = a[7:6]"} <= {p.name for p in window.schematic.netlist.ports}
+
+
+@needs_yosys
+@pytest.mark.skipif(os.name == "nt", reason="needs a shell")
+def test_native_yosys(native, window, tmp_path):
+    (tmp_path / "t.sv").write_text("""module t(input logic c, d, output logic q);
+          always_ff @(posedge c) q <= d; endmodule
+        module u(output logic y); logic c;
+          always_ff @(posedge c or posedge c) y <= y; always @(y) wait (c) y = 1; endmodule""")
+    window.open([str(tmp_path)])
+    assert schematic(window, "t")["q"].where == (window.design.files[0], 2)
+    schematic(window, "u")
+    assert "t.sv:4" in window.told[0][1] and str(tmp_path) not in window.told[0][1]
+
+
+@needs_yosys
+@pytest.mark.skipif(os.name == "nt", reason="has no /tmp")
+def test_folder_that_the_python_build_hides(window, tmp_path, monkeypatch):
+    """Linux: it has a /tmp of its own. The tests may run elsewhere, so another folder is /tmp here."""
+    (tmp_path / "inc").mkdir()
+    (tmp_path / "inc" / "w.svh").write_text("`define W 5\n")
+    (tmp_path / "t.sv").write_text("""`include "w.svh"
+        module t(input logic c, input logic [`W-1:0] d, output logic [`W-1:0] q);
+          ghost g(.c); always_ff @(posedge c) q <= d; endmodule""")
+    monkeypatch.setattr(yosys_link, "_TMP", os.path.realpath(tmp_path))
+    monkeypatch.delenv("YOWASP_MOUNT", raising=False)
+    w = bajic.Window([], [str(tmp_path / "inc")])
+    assert w.open([str(tmp_path / "t.sv")])
+    assert schematic(w, "t")["q"].where == (w.design.files[0], 3)
+    assert not window.told and "YOWASP_MOUNT" not in os.environ
 
 
 @needs_yosys

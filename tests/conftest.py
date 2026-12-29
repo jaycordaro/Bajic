@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from pathlib import Path
@@ -22,3 +23,15 @@ def own_settings(monkeypatch, tmp_path):
     import theme
     monkeypatch.setattr(theme, "settings",
                         lambda: QSettings(str(tmp_path / "bajic.ini"), QSettings.Format.IniFormat))
+
+
+@pytest.fixture
+def native(tmp_path_factory, monkeypatch):
+    """Yosys, which writes places as a native build does."""
+    import yosys_link
+    real = yosys_link.programs()[0]              # the name tells Bajic that it is the Python build
+    script = tmp_path_factory.mktemp("bin") / ("yowasp-yosys" if "yowasp" in " ".join(real) else "yosys")
+    script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).with_name("native_yosys.py")}" "$@"\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("REAL_YOSYS", json.dumps(real))
+    monkeypatch.setenv("YOSYS", str(script))
