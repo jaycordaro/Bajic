@@ -32,6 +32,7 @@ have somewhere to go.
 - With Yosys installed, right-click a box and choose "Show schematic" for the registers, muxes and
   operators inside, or a signal and "Show the logic around" it. See below.
 - With Yosys, "Show estimates" on a box tells how large and how deep the module is. See below.
+- "Lint" marks mistakes in the structure, such as signals that nothing drives, latches and loops. See below.
 - "Activity" shows which parts of the design change in a recording, and which never do. See below.
 - Open the FST or VCD file of a simulation with "Waves" to see signals over time, and their values beside the
   wires and the code. See below.
@@ -76,14 +77,14 @@ returns. Earlier traces stay in the list; click the signal itself for its declar
 
 ## Trace list and console
 
-The panel at the bottom has six tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
+The panel at the bottom has seven tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
 
 - "Trace" keeps the last 200 traces, each with the places it found. With an active driver it also shows
   the value and the time. Cmd+R looks up where the lines are now; those that are gone turn grey.
 - "Console" logs, with the time, what was opened and shown, every trace with its results, what Yosys did,
   and all messages and errors. Select text to copy it.
 - "Waves" shows what a simulation recorded, "Flow" how a value came about, "Clocks" what goes from one clock to
-  another, and "Activity" how much signals change. See below.
+  another, "Activity" how much signals change, and "Lint" mistakes in the structure. See below.
 
 ## From the source to the diagram
 
@@ -280,6 +281,40 @@ This looks at the structure only, so it helps in a review but does not replace a
 - Paths that can never happen are listed too, for example through a mux that is always set the other way.
 - Crossings to or from code in a testbench (a top module without ports) are counted, but not listed.
 
+## Lint
+
+"Lint" in the toolbar (Cmd+Shift+L) checks the structure of the design. Boxes with findings inside get a colour, and a
+number at the corner that counts the most serious ones; the tooltip names them. Wires are marked as well. Open a blue
+box to follow the numbers down to the code. "Back to standard colours" in the legend, or the same button again, turns
+it off.
+
+| Mark | Meaning | Found |
+| --- | --- | --- |
+| ✕ | Wrong | signals or bits that are used but never driven, two drivers for the same bits, combinational loops, latches in `always_comb` |
+| ! | Look at it | latches in a plain `always`, inputs of an instance left open, values cut to fewer bits, ports of another width, names that are not declared, `=` for a register and `<=` for logic, memories with two write ports |
+| · | Note | signals, inputs or bits that are never read |
+
+With [Verilator](https://verilator.org) 5 installed (for example `brew install verilator`), its lint runs too, in the
+background: `verilator --lint-only -Wall` on the same files. "Found by" says who reports a finding, and what both report
+is listed once. Click a finding for a link to Verilator's page about the warning. `lint_off` comments in the source count
+for Verilator only. `$VERILATOR` can name another program. Without Verilator, only the checks in the table are made.
+
+The Lint tab lists the findings. Click one to go to its code and the signal; the line below the list says what it means.
+"Without notes" leaves out what is never read.
+
+- Bits are looked at one by one, also in loops with constant bounds, so a carry chain is not a combinational loop.
+- A loop that goes through an adder or another whole-word operation is listed as "perhaps": it may be that no single
+  bit depends on itself.
+- Loops through `inout` ports, unpacked structs, `always_latch` and modules without source are not found.
+- Identical instances give one finding, with the number of instances.
+- A signal with `unused` in its name is not reported as never read. Drivers that can give Z may share a wire.
+- An `always` block that is meant to be a latch is listed too. `always_latch` says that it is meant.
+- What the constants and parameters of this design switch off is not checked.
+- Where the source has errors, what is never driven or read is not listed for that module. The code of a testbench (a
+  top module without ports) is left out.
+- `cnt + 1` cut to the width of `cnt` is not reported. Verilator covers more, but this does not
+  replace a sign-off lint tool.
+
 ## Activity
 
 "Activity" in the toolbar (Cmd+Shift+A) reads how much every signal changes in the open recording. It colours the
@@ -355,6 +390,7 @@ plane tab from RTL.
 - `flow.py` repeats that back through time, and `flow_view.py` draws it
 - `liberty.py` reads cell libraries for the estimates
 - `clocks.py` finds clocks and what crosses between them, and `clock_view.py` lists them
+- `lint.py` finds mistakes in the structure, `verilator_link.py` runs Verilator, and `lint_view.py` lists what they find
 - `activity.py` counts how much signals change, and `activity_view.py` lists that
 
 Tests: `python -m pytest tests` (needs pytest).

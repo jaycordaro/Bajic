@@ -34,6 +34,7 @@ class Step:
     heat: int
     name: str
     below: float             # toggles per bit and clock cycle
+    label = "Activity"
 
     @property
     def number(self):

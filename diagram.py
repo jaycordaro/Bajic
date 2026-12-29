@@ -42,6 +42,7 @@ class BoxItem(QGraphicsItem):
         self.clock_marks = clock_marks and box.kind == "reg"
         self.selected = self.hover = False
         self.domains = None                       # clocks of its registers, if those are shown
+        self.badge = "", []                       # a number at its corner, and lines for the tooltip
         self.setPos(node.x, node.y)
         self.setZValue(2)
         self.setAcceptHoverEvents(True)
@@ -64,18 +65,19 @@ class BoxItem(QGraphicsItem):
         lines += [f".{e(p.name)}({e(_short(p.text, 60))})" for p in b.pins
                   if b.kind not in ("logic", "reg", "gate", "end", "origin") and not p.nets]
         if self.domains:
-            lines.append(("Activity: " if hasattr(self.domains[0], "heat") else "Clock: ") + ", ".join(e(d.name) for d in self.domains))
+            lines.append(f"{getattr(self.domains[0], 'label', 'Clock')}: " + ", ".join(e(d.name) for d in self.domains))
+        lines += [e(line) for line in self.badge[1]]
         return "<br>".join(lines + [f"<i>{what[b.kind]}</i>"])
 
-    def show_domains(self, domains):
-        """`domains`: list of clocks.Domain, or of one activity_view.Step, or None to show the kind of
-        box again."""
-        self.domains = domains
+    def show_domains(self, domains, badge=("", [])):
+        """`domains`: list of clocks.Domain, or of one activity_view.Step or lint_view.Level, or None to
+        show the kind of box again."""
+        self.domains, self.badge = domains, badge
         self.setToolTip(self._tip())
         self.update()
 
     def boundingRect(self):
-        return QRectF(-10, -3, self.node.width + 20, self.node.height + 12)
+        return QRectF(-10, -10, self.node.width + 34, self.node.height + 19)
 
     def shape(self):
         path = QPainterPath()
@@ -149,7 +151,15 @@ class BoxItem(QGraphicsItem):
                     continue
                 p.setBrush(edge if pin.nets else c["canvas"])
                 p.drawEllipse(QPointF(0 if side == "left" else w, y + ROW / 2), 2.2, 2.2)
-
+        if self.badge[0]:
+            size = self.fonts.width["title"](self.badge[0]) + 10
+            r = QRectF(w + 12 - max(size, 18), -9, max(size, 18), 18)
+            p.setPen(QPen(c["canvas"], 1.5))
+            p.setBrush(theme.mark(c, self.domains[0]))
+            p.drawRoundedRect(r, 9, 9)
+            p.setPen(c["canvas"])
+            p.setFont(self.fonts.title)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.badge[0])
 
     def _fill(self, p, w, h):
         """A stripe for each clock below the box, which itself gets no other colour."""
@@ -461,12 +471,13 @@ class Diagram(QGraphicsView):
                 w.value = _short(value, VALUE)
                 w.update()
 
-    def show_domains(self, of_box=None, of_net=None):
-        """Colour boxes by `of_box(box)`, a list of clocks or of one activity_view.Step, and wires by
-        `of_net(net)`, one or None."""
+    def show_domains(self, of_box=None, of_net=None, of_badge=None):
+        """Colour boxes by `of_box(box)`, a list of clocks or of one activity_view.Step or
+        lint_view.Level, and wires by `of_net(net)`, one or None. `of_badge(box)`: (text for its corner,
+        lines for its tooltip)."""
         shown = {}
         for item in self.boxes:
-            item.show_domains(of_box(item.box) if of_box else None)
+            item.show_domains(of_box(item.box) if of_box else None, of_badge(item.box) if of_badge else ("", []))
             shown.update(dict.fromkeys(item.domains or ()))
         for w in self.wires:
             w.domain = of_net(w.net) if of_net else None

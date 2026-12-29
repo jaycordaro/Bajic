@@ -1,5 +1,5 @@
 """The panel at the bottom: the traces made so far, a log of everything that was done, the waves,
-the flow of a value through time, the clocks, and how much signals change."""
+the flow of a value through time, the clocks, how much signals change, and mistakes in the structure."""
 import html
 import re
 from datetime import datetime
@@ -58,7 +58,7 @@ class MessageView(QTabWidget):
     cleared = pyqtSignal(object)              # the tab that was emptied
     moved = pyqtSignal(object, bool)          # a tab, whether it is in its own window now
 
-    def __init__(self, font, colors, waves, flow, clocks, activity):
+    def __init__(self, font, colors, waves, flow, clocks, activity, lint):
         super().__init__()
         self.colors, self._last = colors, None
         self.away = {}                           # tab -> its _Window
@@ -83,6 +83,8 @@ class MessageView(QTabWidget):
         self.addTab(clocks, "Clocks")
         self.activity = activity
         self.addTab(activity, "Activity")
+        self.lint = lint
+        self.addTab(lint, "Lint")
         self.setCurrentWidget(self.console)
         corner = QWidget()
         row = QHBoxLayout(corner)
