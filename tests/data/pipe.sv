@@ -40,7 +40,7 @@ module pipe (
     if (!rst_n) {valid2, valid1} <= '0;
     else        {valid2, valid1} <= {valid1, en};       // VALID
   alu u_alu (.clk, .rst_n, .a(a1), .b(b1), .sub(sub1), .y);
-  always_ff @(posedge clk) q <= y ^ {4{ticks[3]}};      // OUT
+  always_ff @(posedge clk) q <= y & {4{ticks[3]}};      // OUT
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n)              done <= 1'b0;
     else if (ticks == 4'd9)  done <= 1'b1;              // DONE
