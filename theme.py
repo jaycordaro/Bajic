@@ -1,5 +1,8 @@
-"""Colours for light and dark mode, chosen from the system palette."""
-from PyQt6.QtGui import QColor, QPalette
+"""Colours for light and dark mode, and the choice between them."""
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtGui import QColor, QGuiApplication, QPalette
+
+SCHEMES = {"System": Qt.ColorScheme.Unknown, "Light": Qt.ColorScheme.Light, "Dark": Qt.ColorScheme.Dark}
 
 _LIGHT = dict(
     canvas="#f7f8fa", text="#1d2330", dim="#667085", port="#e6e9ef",
@@ -63,6 +66,36 @@ def tint(colors, color, part=0.24):
     return QColor(*(round(b + (c - b) * part) for b, c in zip(back.getRgb()[:3], color.getRgb()[:3])))
 
 
-def colors(palette):
+def settings():
+    return QSettings("Bajic", "Bajic")
+
+
+def chosen():
+    """The name of the scheme that was chosen last."""
+    name = settings().value("appearance", "System")
+    return name if name in SCHEMES else "System"
+
+
+def choose(name):
+    """Use a scheme from now on. Windows hear of it as a change of their palette."""
+    settings().setValue("appearance", name)
+    apply()
+
+
+def apply():
+    QGuiApplication.styleHints().setColorScheme(SCHEMES[chosen()])
+
+
+def change(colors, palette):
+    """Update `colors` in place, for all who have them. Returns {old: new} by QColor.rgba(), if they changed."""
+    new = for_palette(palette)
+    if new == colors:
+        return {}
+    swap = {colors[k].rgba(): new[k] for k in colors}
+    colors.update(new)
+    return swap
+
+
+def for_palette(palette):
     dark = palette.color(QPalette.ColorRole.Window).lightness() < 128
     return {k: QColor(v) for k, v in (_DARK if dark else _LIGHT).items()}

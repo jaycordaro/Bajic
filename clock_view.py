@@ -26,6 +26,23 @@ def swatch(color):
     return QIcon(pixels)
 
 
+def recolor(tree, swap):
+    """Give the rows of a tree new colours; `swap` is from theme.change()."""
+    todo = [tree.invisibleRootItem()]
+    while todo:
+        item = todo.pop()
+        for c in range(tree.columnCount()):
+            if item.data(c, Qt.ItemDataRole.ForegroundRole) is not None:
+                new = swap.get(item.foreground(c).color().rgba())
+                if new:
+                    item.setForeground(c, new)
+            if not item.icon(c).isNull():
+                new = swap.get(item.icon(c).pixmap(12, 12).toImage().pixelColor(5, 5).rgba())
+                if new:
+                    item.setIcon(c, swatch(new))
+        todo += [item.child(i) for i in range(item.childCount())]
+
+
 def split(source, target):
     """(path that holds both, the rest of each)."""
     a, b = source.split("."), target.split(".")

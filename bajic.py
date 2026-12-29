@@ -13,11 +13,12 @@ import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PyQt6.QtCore import QProcess, Qt, QTimer
-from PyQt6.QtGui import QAction, QKeySequence
+from PyQt6.QtCore import QEvent, QProcess, Qt, QTimer
+from PyQt6.QtGui import QAction, QActionGroup, QFont, QKeySequence
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog,
-                             QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog,
-                             QPushButton, QSplitter, QToolBar, QVBoxLayout, QWidget)
+                             QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
+                             QPushButton, QSizePolicy, QSplitter, QToolBar, QToolButton,
+                             QTreeWidget, QVBoxLayout, QWidget)
 
 import active
 import asm_link
@@ -33,7 +34,7 @@ import yosys_link
 from diagram import Diagram
 from activity import Activity, Cancelled
 from activity_view import ActivityView, step
-from clock_view import ClockView
+from clock_view import ClockView, recolor
 from clocks import Clocks
 from flow_view import FlowView
 from estimate_view import EstimateView
@@ -76,7 +77,7 @@ class Window(QMainWindow):
         self._shown = None               # what the last line about the diagram in the log said
         self._since = 0                  # when Yosys was started
         self.report = ""
-        self.colors = theme.colors(self.palette())
+        self.colors = theme.for_palette(self.palette())
 
         self.diagram = Diagram(self.colors)
         self.source = SourceView(self.colors)
@@ -127,6 +128,8 @@ class Window(QMainWindow):
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
                                     self.flow_view, self.clock_view, self.activity_view)
         self.messages.cleared.connect(self._cleared)
+        self.waves.window_wanted.connect(self._move_waves)
+        self.messages.moved.connect(self._tab_moved)
         self.traces = self.messages.traces
         self.traces.chosen.connect(self.show_hit)
         self.estimate_view = EstimateView()
@@ -141,7 +144,6 @@ class Window(QMainWindow):
         split.addWidget(right)
         for i, stretch in enumerate((0, 3, 2)):
             split.setStretchFactor(i, stretch)
-        split.setSizes([260, 740, 460])
         self.source.editor.note = self._note
         self.diagram.value_size = self._value_size
         self.diagram.waves_menu = self._waves_menu
@@ -150,7 +152,9 @@ class Window(QMainWindow):
         whole.addWidget(self.messages)
         whole.setStretchFactor(0, 1)
         whole.setCollapsible(1, False)           # so that dragging does not lose it
-        whole.setSizes([560, 250])
+        self.splitters = [(split, [260, 740, 460]), (whole, [560, 250])]
+        for splitter, sizes in self.splitters:
+            splitter.setSizes(sizes)
         self.setCentralWidget(whole)
 
         self.diagram.box_clicked.connect(self.click)
@@ -167,9 +171,11 @@ class Window(QMainWindow):
         self.compiler.failed.connect(self._not_compiled)
         self.diagram.can_show_asm = lambda: asm_link.find() is not None
         self._build_toolbar()
+        self._build_menu()
         self.info = Status()
         self.info.setMinimumWidth(1)
         self.info.said.connect(self.messages.log)
+        self.info.said.connect(self.messages.tell)
         self.statusBar().addWidget(self.info, 1)
         self.diagram.message.connect(self.info.setText)
         self.stop = QPushButton("Stop Yosys", flat=True)
@@ -185,10 +191,12 @@ class Window(QMainWindow):
         self.crumbs.setText("Open a folder that contains SystemVerilog files")
         self.resize(1460, 860)
         self.diagram.setFocus()                  # not the search box, so that Backspace goes back
+        self.link_color = self.palette().link().color()
 
     def _build_toolbar(self):
         bar = QToolBar(movable=False)
         bar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
+        bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.addToolBar(bar)
 
         def action(text, slot, *keys, tip=""):
@@ -243,6 +251,83 @@ class Window(QMainWindow):
             box.toggled.connect(lambda _: self.draw())
             bar.addWidget(box)
         self._update_actions()
+        self.messages.window_actions = bar.actions()
+
+    def _build_menu(self):
+        """The gear at the right end of the toolbar. Appearance is in the menu bar, too."""
+        menu = self.settings_menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        menu.addAction("Appearance").setEnabled(False)       # a heading
+        view = self.menuBar().addMenu("View").addMenu("Appearance")
+        group = QActionGroup(self)               # one of them is checked
+        self.appearance = {}
+        for name in theme.SCHEMES:
+            a = self.appearance[name] = menu.addAction("Same as the system" if name == "System" else name)
+            a.setCheckable(True)
+            a.setChecked(name == theme.chosen())
+            a.triggered.connect(lambda _, n=name: theme.choose(n))
+            group.addAction(a)
+            view.addAction(a)
+        menu.addSeparator()
+        self.defaults_action = menu.addAction("Return to defaults", self.return_to_defaults)
+        self.defaults_action.setToolTip("Look the same as the system, put the waves back into the panel, and give "
+                                        "the parts of the window their first sizes")
+        gear = self.gear = QToolButton(text="⚙\ufe0e", autoRaise=True, toolTip="Settings")
+        large = QFont(gear.font())
+        large.setPointSizeF(large.pointSizeF() * 1.5)
+        gear.setFont(large)
+        gear.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        gear.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        gear.setMenu(menu)
+        bar = QToolBar(movable=False)            # its own, so that it stays in a narrow window
+        bar.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
+        space = QWidget()                        # keeps the gear at the right end
+        space.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(space)
+        bar.addWidget(gear)
+        self.addToolBar(bar)
+        bar.setMinimumWidth(bar.sizeHint().width())
+
+    def return_to_defaults(self):
+        self.appearance["System"].setChecked(True)
+        theme.choose("System")
+        self.messages.attach_all()
+        self.nav.show()
+        self.messages.show()
+        for splitter, sizes in self.splitters:
+            splitter.setSizes(sizes)
+
+    def _move_waves(self):
+        """Into their own window, or back."""
+        away = self.waves in self.messages.away
+        (self.messages.attach if away else self.messages.detach)(self.waves)
+        self.waves.canvas.setFocus()             # for the arrow keys
+
+    def _tab_moved(self, tab, away):
+        if tab is self.waves:
+            self.waves.show_place(away)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "link_color"):
+            self._recolor()
+
+    def _recolor(self):
+        """The system or the user changed between light and dark."""
+        old, self.link_color = self.link_color, self.palette().link().color()
+        swap = theme.change(self.colors, self.palette())
+        if not swap:
+            return
+        swap.setdefault(old.rgba(), self.link_color)
+        for tree in self.findChildren(QTreeWidget):
+            recolor(tree, swap)
+        for view in (self.diagram, self.flow_view.diagram, self.source, self.waves):
+            view.recolor()
+        self.messages.recolor(swap)
+        self._color_domains()                    # for the legend
+        text = self.crumbs.text()                # its links keep their colour otherwise
+        self.crumbs.setText("")
+        self.crumbs.setText(text)
 
     # ---- loading
     def open_folder(self):
@@ -731,7 +816,10 @@ class Window(QMainWindow):
 
     def _toggle(self, tab):
         """Show a tab of the panel at the bottom, or hide the panel if that is what it shows."""
-        if tab.isVisible():
+        if tab in self.messages.away:
+            self.messages.open(tab)
+            tab.window().activateWindow()
+        elif tab.isVisible():
             self.messages.hide()
         else:
             self.messages.open(tab)
@@ -1040,6 +1128,7 @@ class Window(QMainWindow):
 
     def closeEvent(self, event):
         self.compiler.cancel()
+        self.messages.attach_all()               # a window left open would keep Bajic running
         super().closeEvent(event)
 
     def show_asm(self, box):
@@ -1328,6 +1417,7 @@ def main():
     p.add_argument("--waves", metavar="FILE", help="a VCD or FST file recorded by a simulation")
     args = p.parse_args()
     app = QApplication(sys.argv[:1])
+    theme.apply()
     window = Window(args.defines, args.incdirs)
     sys.excepthook = window.report_error
     window.show()

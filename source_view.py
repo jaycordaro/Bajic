@@ -44,6 +44,9 @@ class _Highlighter(QSyntaxHighlighter):
     def __init__(self, document, colors):
         super().__init__(document)
         self.formats = {}
+        self.use(colors)
+
+    def use(self, colors):
         for name in ("comment", "string", "directive", "number", "keyword"):
             f = QTextCharFormat()
             f.setForeground(colors[name])
@@ -107,13 +110,16 @@ class _Editor(QPlainTextEdit):
         font.setPointSizeF(max(font.pointSizeF(), 12))
         self.setFont(font)
         self.setTabStopDistance(4 * self.fontMetrics().horizontalAdvance(" "))
-        self.setStyleSheet(f"QPlainTextEdit {{ background: {colors['editor'].name()};"
-                           f" color: {colors['text'].name()}; border: none; }}")
+        self.recolor()
         self.numbers = _Numbers(self)
         self.note = lambda line: ""             # text to show behind a line
         self.blockCountChanged.connect(self._resize_margin)
         self.updateRequest.connect(self._scrolled)
         self._resize_margin()
+
+    def recolor(self):
+        self.setStyleSheet(f"QPlainTextEdit {{ background: {self.colors['editor'].name()};"
+                           f" color: {self.colors['text'].name()}; border: none; }}")
 
     def word_at(self, pos):
         """The Word under a point of the viewport, or None."""
@@ -230,6 +236,17 @@ class SourceView(QWidget):
         column.addWidget(self.editor)
         QShortcut(QKeySequence.StandardKey.Find, self, self._focus_find)
         self.clear()
+
+    def recolor(self):
+        """After a change of the colours."""
+        self.editor.recolor()
+        self.highlighter.use(self.colors)
+        self.highlighter.rehighlight()
+        marks = self.editor.extraSelections()    # the line, and a word in it
+        for mark, name in zip(marks, ("band", "hot")):
+            (mark.format.setBackground if name == "band" else mark.format.setForeground)(self.colors[name])
+        self.editor.setExtraSelections(marks)
+        self.editor.numbers.update()
 
     def clear(self):
         self.file = self.module = None

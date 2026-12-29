@@ -393,6 +393,43 @@ def test_jog(window):
     assert there == [5, 15, 15, 5, 0]
 
 
+def test_own_window_and_back(window):
+    view, panel = window.waves, window.messages
+    titles = [panel.tabText(i) for i in range(panel.count())]
+    c = view.canvas
+    c.current = c.rows[0]
+    c.set_cursor(10)
+    c.select_cursor(1)
+    shown = c.cursors[:], paths(window)
+    view.place.click()
+    own = view.window()
+    assert own is not window and own.isVisible() and view.isVisible() and view.place.text() == "Put back"
+    assert [panel.tabText(i) for i in range(panel.count())] == [t for t in titles if t != "Waves"]
+    assert (c.cursors, paths(window)) == shown
+    QTest.keyClick(c, Qt.Key.Key_Right)                  # works as before
+    assert c.cursor == 15
+    c.set_cursor(window.dump.end)
+    c.step(True)
+    assert "does not change after" in own.statusBar().currentMessage()
+    panel.hide()
+    window.toggle_waves()                                # neither hides it nor needs the panel
+    window._add_waves([window.design.find("top.a").symbol.body.lookupName("clk")])
+    assert own.isVisible() and view.window() is own and panel.isHidden()
+    own.resize(own.width(), 333)
+    own.close()                                          # the same as "Put back"
+    assert [panel.tabText(i) for i in range(panel.count())] == titles
+    assert view.window() is window and view.isVisible() and panel.currentWidget() is view
+    assert view.place.text() == "Detach" and c.cursors[0] == 10
+    view.place.click()
+    assert view.window().height() == 333                 # remembers its size
+    view.place.click()
+    assert view.window() is window and panel.indexOf(view) == titles.index("Waves")
+    view.place.click()
+    own = view.window()
+    window.close()                                       # takes the other one along
+    assert not own.isVisible() and not panel.away
+
+
 def test_zoom_keeps_the_place(window):
     c = window.waves.canvas
     x = c._left() + 300

@@ -38,6 +38,8 @@ have somewhere to go.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
   "View as ASM + datapath" to open its state machine as a chart. See below.
 - Drag to pan; pinch or Cmd+scroll to zoom; Cmd+0 fits the diagram.
+- The gear at the right of the toolbar has the settings: light, dark or the same as the system, which is remembered,
+  and "Return to defaults", which also puts the parts of the window back in their places.
 - Cmd+[ goes back, Cmd+Up goes to the enclosing module, Cmd+R reads the files again.
 - Identical instances from a generate loop or instance array share one box. "Expand arrays" splits them.
 - An interface is drawn as one thick wire.
@@ -176,6 +178,8 @@ the source show the values at its cursor.
   the next. The time between neighbours is in a box below the ruler.
 - Select a cursor with its button, its label at the top, which can also be dragged, or the keys 1 to 3. "Remove" takes the
   selected one away. Shift+click places the next cursor right there.
+- "Detach" at the right opens the waves in their own window, for example on a second screen. "Put back", or closing
+  that window, returns them to their tab.
 - `0→1` means that the signal changes at the cursor: the value before and after it. At a clock edge, the
   values before it are what the registers read.
 - "Trace active driver" goes to the code that gave a signal its value. See below.

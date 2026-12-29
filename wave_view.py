@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
+from PyQt6.QtGui import QFont, QFontMetricsF, QPainter, QPen, QPolygonF
 from PyQt6.QtWidgets import (QAbstractScrollArea, QCheckBox, QHBoxLayout, QLabel, QMenu, QPushButton,
                              QToolButton, QVBoxLayout, QWidget)
 
@@ -667,6 +667,7 @@ class WaveView(QWidget):
     reload_wanted = pyqtSignal()
     scope_wanted = pyqtSignal()
     close_wanted = pyqtSignal()
+    window_wanted = pyqtSignal()              # its own window, or back into the panel
     moved = pyqtSignal()                      # the cursor, or whether values are to be shown
 
     def __init__(self, colors):
@@ -700,15 +701,16 @@ class WaveView(QWidget):
         for n in range(CURSORS):
             b = QToolButton(autoRaise=True, checkable=True)
             b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            b.setIcon(swatch(QColor(colors[f"cursor{n + 1}"])))
             b.clicked.connect(lambda _, n=n: self._cursor_button(n))
             self.cursor_buttons.append(b)
             bar.addWidget(b)
+        self.recolor()
         self.drop = QToolButton(text="Remove", autoRaise=True)
         self.drop.clicked.connect(lambda: self.canvas.remove_cursor(self.canvas.active))
         bar.addWidget(self.drop)
         bar.addSpacing(10)
         bar.addWidget(self.time)
+        bar.addSpacing(6)
         self.jogs = []
         for text, tip, slot in (
                 ("⇤", "Move the cursor to the previous change of the selected signal (left arrow)",
@@ -728,7 +730,13 @@ class WaveView(QWidget):
             bar.addWidget(b)
             if text == "⇥":
                 bar.addSpacing(10)
+        bar.addSpacing(10)
         bar.addWidget(self.annotate)
+        bar.addSpacing(10)
+        self.place = QToolButton(autoRaise=True)
+        self.place.clicked.connect(self.window_wanted)
+        bar.addWidget(self.place)
+        self.show_place(False)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -743,6 +751,12 @@ class WaveView(QWidget):
     @property
     def cursor(self):
         return self.canvas.cursor
+
+    def show_place(self, away):
+        """Say on the button what it does: `away` if this is in its own window."""
+        self.place.setText("Put back" if away else "Detach")
+        self.place.setToolTip("Put the waves back into the panel at the bottom" if away else
+                              "Open the waves in their own window")
 
     def show_dump(self, dump, note=""):
         self.open.setVisible(dump is None)
@@ -773,6 +787,12 @@ class WaveView(QWidget):
         self.rows.clear()
         self.canvas.changed()
 
+    def recolor(self):
+        """After a change of the colours."""
+        for n, b in enumerate(self.cursor_buttons):
+            b.setIcon(swatch(self.canvas.colors[f"cursor{n + 1}"]))
+        self.canvas.viewport().update()
+
     def _cursor_button(self, n):
         self.canvas.select_cursor(n)
         self._moved()                            # the button must look selected again
@@ -788,6 +808,9 @@ class WaveView(QWidget):
             time = c.cursors[n]
             b.setEnabled(c.dump is not None)
             b.setChecked(c.dump is not None and n == c.active)
+            bold = QFont(b.font())               # in some styles a checked button looks like the others
+            bold.setBold(b.isChecked())
+            b.setFont(bold)
             b.setText(f"Cursor {n + 1}" if time is not None or c.dump is None else f"+ Cursor {n + 1}")
             b.setToolTip(f"Place Cursor {n + 1} ({n + 1}). It starts at the selected cursor; click in the waves "
                          "to move it" if time is None else
