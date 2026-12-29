@@ -2,7 +2,9 @@
 the flow of a value through time, the clocks, how much signals change, and mistakes in the structure."""
 import html
 import re
-from datetime import datetime
+from collections import deque
+from dataclasses import dataclass
+from datetime import date, datetime
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor, QTextFormat
@@ -12,6 +14,19 @@ from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QPlainTextEdit, Q
 from trace_view import TraceView
 
 LINES = 10000                                 # kept in the console
+
+
+@dataclass
+class Entry:
+    """What was logged at one time."""
+    time: datetime
+    text: str
+    details: list[str]                        # lines, shown indented
+    error: bool = False
+
+    def lines(self):
+        first, *rest = self.text.splitlines() or [""]
+        return first, [*rest, *self.details]
 
 
 class Status(QLabel):
@@ -61,6 +76,8 @@ class MessageView(QTabWidget):
     def __init__(self, font, colors, waves, flow, clocks, activity, lint):
         super().__init__()
         self.colors, self._last = colors, None
+        self.entries = deque()                   # what the console shows
+        self._day, self._lines = date.today(), 0
         self.away = {}                           # tab -> its _Window
         self._places = {}                        # tab -> (index, title, geometry of its last window)
         self.window_actions = []                 # set by the window
@@ -98,7 +115,10 @@ class MessageView(QTabWidget):
         self.setCornerWidget(corner)
 
     def _clear(self):
-        self.currentWidget().clear()
+        if self.currentWidget() is self.console:
+            self._empty()
+        else:
+            self.currentWidget().clear()
         self._last = None
         self.cleared.emit(self.currentWidget())
 
@@ -107,15 +127,40 @@ class MessageView(QTabWidget):
         if (text, details) == self._last:        # a click can select the same thing twice
             return
         self._last = text, details
+        self._append(Entry(datetime.now(), text, list(details), error))
+
+    def bring_back(self, entries, since):
+        """Show the log of a session, and below it only what was logged from `since` on."""
+        entries = [*entries, *(e for e in self.entries if e.time >= since)]
+        self._empty()
+        self._last = None
+        self.console.setUpdatesEnabled(False)
+        for entry in entries:
+            self._append(entry)
+        self.console.setUpdatesEnabled(True)
+
+    def _empty(self):
+        self.console.clear()
+        self.entries.clear()
+        self._day, self._lines = date.today(), 0
+
+    def _append(self, entry):
+        first, rest = entry.lines()
+        self.entries.append(entry)
+        self._lines += 1 + len(rest)
+        while self._lines > LINES and len(self.entries) > 1:
+            self._lines -= 1 + len(self.entries.popleft().lines()[1])
         dim = self.colors["dim"].name()
-        color = f' style="color:{self.colors["bad"].name()}"' if error else ""
+        color = f' style="color:{self.colors["bad"].name()}"' if entry.error else ""
 
         def shown(s):
             return html.escape(s).replace(" ", "&nbsp;")
-        first, *rest = text.splitlines() or [""]
-        self.console.appendHtml(f'<span style="color:{dim}">{datetime.now():%H:%M:%S}</span>&nbsp; '
+        if entry.time.date() != self._day:       # the times have no date
+            self._day = entry.time.date()
+            self.console.appendHtml(f'<span style="color:{dim}">{self._day}</span>')
+        self.console.appendHtml(f'<span style="color:{dim}">{entry.time:%H:%M:%S}</span>&nbsp; '
                                 f"<span{color}>{shown(first)}</span>")
-        for line in [*rest, *details]:
+        for line in rest:
             self.console.appendHtml(f"<span{color}>{'&nbsp;' * 10}{shown(line)}</span>")
 
     def recolor(self, swap):
@@ -137,13 +182,14 @@ class MessageView(QTabWidget):
         cursor.endEditBlock()
 
     # ---- tabs in their own window
-    def detach(self, tab):
-        """Give a tab its own window. Closing that puts the tab back."""
+    def detach(self, tab, geometry=None):
+        """Give a tab its own window, where its last one was or as `geometry` says. Closing that puts the
+        tab back."""
         if tab in self.away:
             return
         index = self.indexOf(tab)
         title = self.tabText(index)
-        geometry = self._places[tab][2] if tab in self._places else None
+        geometry = geometry or (self._places[tab][2] if tab in self._places else None)
         self._places[tab] = index, title, geometry
         window = self.away[tab] = _Window(f"{title} – Bajic", self.window_actions)
         window.closing.connect(lambda: self.attach(tab))
@@ -172,6 +218,10 @@ class MessageView(QTabWidget):
     def attach_all(self):
         for tab in list(self.away):
             self.attach(tab)
+
+    def named(self, title):
+        """The tab in the panel with this title, or None."""
+        return next((self.widget(i) for i in range(self.count()) if self.tabText(i) == title), None)
 
     def tell(self, text):
         """Show a message in the windows, too: the main window may be behind them."""
