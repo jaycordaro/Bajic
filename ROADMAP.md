@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-6 of 30 merged, 1 in an open pull request, 23 not started. Last checked on 29 December 2026.
+7 of 30 merged, the first part of 1 in an open pull request, 22 not started. Last checked on 29 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -22,7 +22,7 @@ A feature gets four ticks, in this order:
 | [P04](docs/roadmap-spec.md#p04) | Native FST support | ✅ | ✅ | ✅ | ✅ | [#9](https://github.com/jaycordaro/Bajic/pull/9) |
 | [P05](docs/roadmap-spec.md#p05) | Toggle and activity analysis | ✅ | ✅ | ✅ | ✅ | [#11](https://github.com/jaycordaro/Bajic/pull/11) |
 | [P06](docs/roadmap-spec.md#p06) | RTL structural lint overlays | ✅ | ✅ | ✅ | ✅ | [#13](https://github.com/jaycordaro/Bajic/pull/13) |
-| [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | – | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
+| [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | ✅ | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
 | [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
 | [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | – | – | – | – |  |
 | [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | – | – | – | – | builds on P09 |
@@ -41,7 +41,7 @@ A feature gets four ticks, in this order:
 | [P23](docs/roadmap-spec.md#p23) | Parameter exploration | – | – | – | – | builds on estimates, P12 optional |
 | [P24](docs/roadmap-spec.md#p24) | Formal counterexample integration | – | – | – | – | builds on waves |
 | [P25](docs/roadmap-spec.md#p25) | Automated design documentation | – | – | – | – | builds on P18, P19 optional |
-| [P26](docs/roadmap-spec.md#p26) | Automated CI regression tests | – | – | – | – |  |
+| [P26](docs/roadmap-spec.md#p26) | Automated CI regression tests | first part | first part | first part | – | [#16](https://github.com/jaycordaro/Bajic/pull/16) |
 | [P27](docs/roadmap-spec.md#p27) | Real-world RTL regression corpus | – | – | – | – |  |
 | [P28](docs/roadmap-spec.md#p28) | Performance benchmarks | – | – | – | – |  |
 | [P29](docs/roadmap-spec.md#p29) | Standalone application distribution | – | – | – | – |  |
@@ -60,13 +60,15 @@ After these, the order of the table.
 - [x] Test both together with the current `main`
 - [x] Commit the log
 - [x] Open the pull request ([#15](https://github.com/jaycordaro/Bajic/pull/15))
-- [ ] Merge
+- [x] Merge
 
 ### 2. P26, first part: tests on every pull request
 
-- [ ] One job on Linux with one Python version, for pull requests and `main`
-- [ ] Say which tests were skipped and why
-- [ ] Show that a broken test fails the check, and that repairing it passes again
+- [x] One job on Linux with one Python version, for pull requests and `main`
+- [x] Say which tests were skipped and why
+- [x] Show that a broken test fails the check, and that repairing it passes again
+- [x] Open the pull request ([#16](https://github.com/jaycordaro/Bajic/pull/16))
+- [ ] Merge
 
 More systems, and jobs with native Yosys, Verilator or asm2rtl, stay in P26 for later.
 
@@ -92,7 +94,7 @@ P18 needs the reset, enable and clock of each register, which P08 finds.
 
 ## Decisions
 
-The recommended defaults from the specification. None is confirmed yet.
+The recommended defaults from the specification. A tick means that it is confirmed.
 
 | | Question | Default | Needed for | Decided |
 |---|---|---|---|:---:|
@@ -101,7 +103,7 @@ The recommended defaults from the specification. None is confirmed yet.
 | D3 | How programs find the session | a protected connection file and a random port | P10 | – |
 | D4 | How much of the design a model may get | facts, relative paths and lines; no source, recordings or logs | P11 | – |
 | D5 | MCP without an open window | not in the first release | P11 | – |
-| D6 | When CI starts | a small job while P09–P11 are built | P26 | – |
+| D6 | When CI starts | a small job while P09–P11 are built | P26 | ✅ |
 | D7 | First package | macOS | P29 | – |
 
 P29 also has a licence question: PyQt6 is under the GPL or a commercial licence, and Bajic under Apache 2.0. Settle what
