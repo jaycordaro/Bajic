@@ -442,7 +442,8 @@ plane tab from RTL.
 - `session.py` reads and writes the file of a saved session, and `session_view.py` saves and restores the window
 - `activity.py` counts how much signals change, and `activity_view.py` lists that
 
-Tests: `python -m pytest tests` (needs pytest).
+Tests: `python -m pytest tests` (needs pytest). GitHub runs them on Linux for every pull request, without Yosys, Verilator
+and asm2rtl; the summary of the run lists what was skipped.
 
 ## License
 
