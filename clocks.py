@@ -116,6 +116,7 @@ class _Block:
     edge: str = ""
     resets: list = ()        # _Deps, of the asynchronous ones
     domain: Domain = None
+    body: object = None      # the statement, if it is clocked
 
 
 @dataclass(eq=False, slots=True)
@@ -357,6 +358,7 @@ class _Reader(_Body):
     def _events(self, events, body):
         """Tell the clock from the asynchronous resets: the code looks at those."""
         block, read = self.block, set()
+        block.body = body
 
         def inside(n):
             if n.kind in (X.NamedValue, X.HierarchicalValue):

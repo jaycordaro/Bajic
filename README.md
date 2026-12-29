@@ -50,6 +50,7 @@ have somewhere to go.
 - With Yosys installed, right-click a box and choose "Show schematic" for the registers, muxes and
   operators inside, or a signal and "Show the logic around" it. See below.
 - With Yosys, "Show estimates" on a box tells how large and how deep the module is. See below.
+- "Activity" shows which parts of the design change in a recording, and which never do. See below.
 - Open the FST or VCD file of a simulation with "Waves" to see signals over time, and their values beside the
   wires and the code. See below.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
@@ -91,14 +92,14 @@ returns. Earlier traces stay in the list; click the signal itself for its declar
 
 ## Trace list and console
 
-The panel at the bottom has four tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
+The panel at the bottom has six tabs. "Console" in the toolbar (Cmd+Shift+M) shows or hides the console.
 
 - "Trace" keeps the last 200 traces, each with the places it found. With an active driver it also shows
   the value and the time. Cmd+R looks up where the lines are now; those that are gone turn grey.
 - "Console" logs, with the time, what was opened and shown, every trace with its results, what Yosys did,
   and all messages and errors. Select text to copy it.
-- "Waves" shows what a simulation recorded, "Flow" how a value came about, and "Clocks" what goes from one clock to
-  another. See below.
+- "Waves" shows what a simulation recorded, "Flow" how a value came about, "Clocks" what goes from one clock to
+  another, and "Activity" how much signals change. See below.
 
 ## From the source to the diagram
 
@@ -260,7 +261,8 @@ Memories are not recorded in most files; the trace then names the element that w
 
 "Clock domains" in the toolbar (Cmd+Shift+K) colours every box by the clock of the registers in it: one colour for
 one clock, stripes for several, grey for none. In a schematic each register has the colour of its clock. Clock wires
-have it too, and a legend names the clocks.
+have it too, and a legend names the clocks. "Back to standard colours" in the legend, or the same button again, turns
+it off.
 
 A clock is followed back through ports, buffers and clock gates to where it starts, so a gated clock is still the
 same clock. The output of a divider, of a clock mux or of an instance without source is a clock of its own, and the
@@ -286,6 +288,41 @@ This looks at the structure only, so it helps in a review but does not replace a
 - Different clock inputs count as unrelated, even if they come from the same source outside.
 - Paths that can never happen are listed too, for example through a mux that is always set the other way.
 - Crossings to or from code in a testbench (a top module without ports) are counted, but not listed.
+
+## Activity
+
+"Activity" in the toolbar (Cmd+Shift+A) reads how much every signal changes in the open recording. It colours the
+diagram from grey, where nothing changes, to dark purple; "Back to standard colours" in the legend, or the same
+button again, turns that off. The Activity tab lists the instances, the ones with the most
+toggles first; click one to see only its signals. There are three lists:
+
+- **Never change**: signals that never go from 0 to 1 or back, and the value they have. "Look at these first" are
+  those where it starts: an input that the testbench leaves alone, a signal that nothing drives, a select that is
+  never on, state machines that wait for each other. Those that only follow from others are in a group of their own,
+  and so are constants, and buses of which some bits never change.
+- **Busiest**: the signals with the most toggles. The rate is per bit and clock cycle. Orange means that the signal
+  changes more than once in a clock cycle.
+- **Clock gating**: registers that were clocked while their value stayed the same, those that waste the most first.
+  "Under a condition" means that the code has an enable, from which synthesis can make a clock gate. "Every cycle"
+  means that it has none, so an enable must be added first.
+
+"Clocking used" is the part of the clock edges that changed a register. If it is low for a whole instance, one clock gate
+for all of it may be better than many small ones.
+
+Click a signal to go to its code. Right-click it to add it to the waves or to trace it. To leave out the reset, or to look at
+one operation, click in the waves for the start, Shift+click for the end, tick "From marker to cursor" and press "Update".
+
+- It is about one recording: a signal that never changes in it may do so in another test.
+- "Could save" counts clock edges times register bits. It is not power: that also depends on cells, wires and the
+  clock tree.
+- X and Z do not count as toggles, only going from 0 to 1 or back. Several changes at one time count as one, so
+  glitches in the logic are not seen in an RTL simulation.
+- A signal that goes through ports counts once, where it is driven, so a module whose inputs change while nothing
+  happens inside counts as inactive. Clocks are left out of the toggles.
+- Memories are not included. Signals that were not recorded are counted in the title.
+- The reasons come from the structure of the code. "What decides whether it changes stays the same" names conditions
+  that never change, and one of them may not be the real reason.
+- A clock whose signal was not recorded has no cycles, so its registers have no rate and are not in the last list.
 
 ## View as ASM + datapath
 
@@ -327,6 +364,7 @@ plane tab from RTL.
 - `flow.py` repeats that back through time, and `flow_view.py` draws it
 - `liberty.py` reads cell libraries for the estimates
 - `clocks.py` finds clocks and what crosses between them, and `clock_view.py` lists them
+- `activity.py` counts how much signals change, and `activity_view.py` lists that
 
 Tests: `python -m pytest tests` (needs pytest).
 

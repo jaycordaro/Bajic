@@ -1,5 +1,5 @@
 """The panel at the bottom: the traces made so far, a log of everything that was done, the waves,
-the flow of a value through time, and the clocks."""
+the flow of a value through time, the clocks, and how much signals change."""
 import html
 import re
 from datetime import datetime
@@ -29,7 +29,9 @@ class Status(QLabel):
 
 
 class MessageView(QTabWidget):
-    def __init__(self, font, colors, waves, flow, clocks):
+    cleared = pyqtSignal(object)              # the tab that was emptied
+
+    def __init__(self, font, colors, waves, flow, clocks, activity):
         super().__init__()
         self.colors, self._last = colors, None
         self.setDocumentMode(True)
@@ -49,6 +51,8 @@ class MessageView(QTabWidget):
         self.addTab(flow, "Flow")
         self.clocks = clocks
         self.addTab(clocks, "Clocks")
+        self.activity = activity
+        self.addTab(activity, "Activity")
         self.setCurrentWidget(self.console)
         corner = QWidget()
         row = QHBoxLayout(corner)
@@ -64,6 +68,7 @@ class MessageView(QTabWidget):
     def _clear(self):
         self.currentWidget().clear()
         self._last = None
+        self.cleared.emit(self.currentWidget())
 
     def log(self, text, details=(), error=False):
         """Add a line with the time to the console, and `details` indented below it."""

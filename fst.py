@@ -21,7 +21,7 @@ from collections import OrderedDict, namedtuple
 from itertools import accumulate, compress
 from pathlib import Path
 
-from waves import Dump, Scope, Wave
+from waves import PIECE, Dump, Scope, Wave
 
 HEADER, VALUES, BLACKOUT, GEOMETRY, HIERARCHY, VALUES_ALIAS, HIERARCHY_LZ4, HIERARCHY_LZ4_TWICE, \
     VALUES_ALIAS2 = range(9)
@@ -33,6 +33,7 @@ TEXT = 0xFFFFFFFF                                # the size of a string, which c
 _NUMBERS = re.compile(rb"[\x80-\xff]*[\x00-\x7f]")           # 7 bits a byte, the lowest first
 _PLAIN = bytes.maketrans(b"XZHhLlUuWw-?", b"xz1100xxxxxx")   # the nine values of VHDL
 _ONE_BIT = [bytes([c]).translate(_PLAIN) for c in b"xzhuwl-?"]
+_ONE_OR_ZERO = bytes(b"01"[bool(i & 2)] for i in range(256))   # of a change without X or Z
 _ERRORS = (ValueError, IndexError, KeyError, OSError, EOFError, OverflowError, MemoryError,
            zlib.error, struct.error)
 WIDE, NARROW = 300, 16                          # pixels; see LazyWave._busy
@@ -326,6 +327,21 @@ class _Changes:
             at += 1
         return self.kind.text(self.data[at + 1:at + 1 + (self.kind.full if full else
                                                          self.kind.plain)], full)
+
+
+    def raws(self, first, last):
+        """The values at positions first to last - 1: a list, or bytes for those of one bit. The list has
+        numbers if that is quicker, which means that they have no X or Z."""
+        if self.kind.size == 1:
+            if self.values is not None:
+                return self.values[first:last]
+            return self.data[first * self.stride:last * self.stride:self.stride].translate(_ONE_OR_ZERO)
+        if self.offsets is None and self.values is None and self.kind.size and first < last and not self.data[0] & 1:
+            data, stride, size = self.data, self.stride, self.kind.plain
+            skip, spare, number = stride - size, -self.kind.size % 8, int.from_bytes
+            return [number(data[i:i + size], "big") >> spare
+                    for i in range(first * stride + skip, last * stride + skip, stride)]
+        return list(map(self.raw, range(first, last)))
 
 
 class _Kind:
@@ -736,6 +752,23 @@ class LazyWave(Wave):
                 times.extend(new)
                 values.extend(map(found.raw, range(found.count)))
         return ([], []) if self._failed else (times, values)
+
+    def between(self, start, end):
+        i = self.index(start)
+        if i >= 0:
+            yield [self.raw(i)]
+        for k in range(max(bisect_right(self._firsts, start) - 1, 0), bisect_right(self._firsts, end)):
+            found = self._has(k) and self._changes(k)
+            times = found and self._try(self._file.times, k)
+            if not times:
+                continue
+            first = found.steps.find(times.find(start)) + 1 if start >= self._firsts[k] else 0
+            last = found.steps.find(times.find(end)) + 1
+            if last == found.count and k + 1 < len(self._firsts) and self._firsts[k + 1] <= end and \
+                    self._file.blocks[k].last == self._firsts[k + 1] and self._replaced(k, found):
+                last -= 1                        # the next block has another value for this time
+            for j in range(first, last, PIECE):
+                yield found.raws(j, min(j + PIECE, last))
 
     def _has_unknown(self, k):
         return self._has(k) and (found := self._changes(k)) and found.unknown
