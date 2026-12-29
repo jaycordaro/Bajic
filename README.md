@@ -3,7 +3,7 @@
 ![Bajić: open-source RTL analysis, design and debugging tool](images/logo.png)
 
 Bajić is a browser and debugging environment for SystemVerilog.  It is named in homage to 
-Isidor Bajić, in the tradition of naming RTL debugging tools after late Romantic Era composers.
+[Isidor Bajić](https://en.wikipedia.org/wiki/Isidor_Baji%C4%87), in the tradition of naming RTL debugging tools after late Romantic Era composers.
 Besides RTL browsing and viewing the modules as block diagrams, tracing of drivers and loads,
 it offers schematic view (when yosys is installed) as well as gate estimates and area, 
 waveform viewing of .vcd or .fst files, and other functions.  With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, FSMs can be viewed as ASM graphs.
