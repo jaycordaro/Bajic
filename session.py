@@ -52,6 +52,7 @@ _SHAPE = {
              "waves window": Maybe("")},                  # its geometry, if they are in their own
     "traces": [{"title": "", "signal": Maybe(_HIT), "hits": [_HIT], "value": "", "time": "", "note": "",
                 "details": [[""]]}],
+    "log": [{"time": "", "text": "", "details": [""], "error": False}],      # the console
 }
 
 

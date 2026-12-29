@@ -3,7 +3,9 @@ window. session.py has the file."""
 import base64
 import html
 import os
+import re
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QByteArray
@@ -13,6 +15,7 @@ from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineE
 
 import session
 import theme
+from message_view import Entry
 from trace_view import Absent, Trace, closest, lines_of
 from tracing import Hit
 from wave_view import RADIXES, Row
@@ -166,7 +169,9 @@ class Sessions:
                 "waves": shown,
                 "place": self._place(), "view": self._view(),
                 "traces": [{**asdict(_plain(t)), "signal": _saved(t.signal), "hits": [_saved(h) for h in t.hits],
-                            "details": [list(d) for d in t.details]} for t in w.traces.kept()]}
+                            "details": [list(d) for d in t.details]} for t in w.traces.kept()],
+                "log": [{"time": e.time.isoformat(), "text": _short(e.text),
+                         "details": [_short(d) for d in e.details], "error": e.error} for e in w.messages.entries]}
 
     def _place(self):
         w = self.window
@@ -221,6 +226,7 @@ class Sessions:
         w = self.window
         if not self.may_leave():
             return False
+        since = datetime.now()
         try:
             saved = session.read(path)
         except session.SessionError as e:
@@ -248,6 +254,7 @@ class Sessions:
 
         w.show_plain()                           # nothing is worked out for the wrong design or recording
         self.leave()
+        w.messages.bring_back(_entries(saved["log"]), since)
         if old and dump is None:                 # stays in the file, for when it is there again
             self.unopened = old, saved["waves"]
         w.dump, w.scopes = dump, dict(old["scopes"]) if old else {}
@@ -414,6 +421,23 @@ def _rows(waves):
     rows = {r["path"]: Row(r["path"], None, r["base"], r["radix"] if r["radix"] in radixes else "", r["curve"])
             for r in waves["signals"]}
     return list(rows.values())
+
+
+def _short(text):
+    """Text of the log without the name of the user's folder: a session can be shared."""
+    home = str(Path.home())
+    return re.sub(re.escape(home) + r"(?![\w.-])", "~", text) if len(home) > 1 else text
+
+
+def _entries(log):
+    out = []
+    for e in log:
+        try:
+            time = datetime.fromisoformat(e["time"]).replace(tzinfo=None)
+        except ValueError:
+            continue
+        out.append(Entry(time, e["text"], e["details"], e["error"]))
+    return out
 
 
 def _plain(trace):

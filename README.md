@@ -365,6 +365,7 @@ example what you suspect.
 | Place | the module, what is highlighted, the file and line in the source |
 | View | the colours of Lint, Clock domains or Activity, the options in the toolbar, the open tab, the sizes of the panels, and whether the waves have their own window |
 | Traces | the list in the Trace tab |
+| Log | the console, with times; new messages go below it, and a line with the date starts each other day |
 
 Only Cmd+S saves; nothing is saved by itself. If just the note has changed, Bajic asks before it is lost.
 
@@ -375,8 +376,9 @@ Only Cmd+S saves; nothing is saved by itself. If just the note has changed, Baji
   session with another recording.
 - A schematic opens as the block diagram of its module. The Flow tab, estimates and the way Back are not saved; every
   flow is in the list of traces.
-- The file is text (JSON), so it can go into git. It has names and lines of code from your design: think of that before
-  you share it.
+- The file is text (JSON), so it can go into git. It has names and lines of code from your design, and the log has
+  the folders you opened (`~` stands for your home folder): think of that before you share it. "Clear" in the console
+  before saving leaves the old log out.
 
 ## View as ASM + datapath
 

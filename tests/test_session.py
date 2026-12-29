@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QFileDialog, QLineEdit, QMessageBox
 
 import bajic
+import message_view
 import model
 import session
 import session_view
@@ -166,7 +168,9 @@ def test_everything_comes_back(app, files, busy, told):
     before["options"] = (["WIDE=1"], [session.full(files / "rtl") + "/"])
     assert after == before
     assert not told
-    assert str(files) not in (files / "s.bajic").read_text()
+    data = json.loads((files / "s.bajic").read_text())
+    data.pop("log")                              # says what was opened
+    assert str(files) not in json.dumps(data)
 
 
 def test_saving_again_changes_nothing(app, files, busy):
@@ -177,7 +181,56 @@ def test_saving_again_changes_nothing(app, files, busy):
     second = json.loads((files / "s.bajic").read_text())
     for data in (first, second):                 # the style can round the sizes
         data["view"].pop("sizes")
+    log = first.pop("log")
+    assert second.pop("log")[:len(log)] == log   # what was done since then is below it
     assert second == first
+
+
+def console(w):
+    return w.messages.console.toPlainText().replace("\xa0", " ").splitlines()
+
+
+def test_log_comes_back(app, files, busy):
+    busy.messages.log("Two\nlines <b>", ["detail  a"], error=True)
+    busy.sessions._write(str(files / "s.bajic"))
+    before = console(busy)[:-1]                  # without "Saved"
+    assert any(line.endswith("  Two") for line in before)
+    w = bajic.Window()
+    w.messages.log("of the design before")
+    assert w.sessions.open(str(files / "s.bajic"))
+    after = console(w)
+    assert after[:len(before)] == before
+    assert "of the design before" not in "".join(after) and after[-1].endswith("Opened s.bajic")
+    assert [e.error for e in w.messages.entries if e.text.startswith("Two")] == [True]
+
+
+def test_log_of_another_day_has_its_date(app, files):
+    entry = {"time": "2020-02-03T04:05:06", "text": "old", "details": [], "error": False}
+    log = [entry, {**entry, "text": "older"}, {**entry, "time": "soon", "text": "no time"}]
+    w = again(app, saved(files / "s.bajic", log=log))
+    lines = console(w)
+    assert lines[:3] == ["2020-02-03", "04:05:06  old", "04:05:06  older"]
+    assert lines[3] == str(date.today()) and "no time" not in "".join(lines)
+
+
+def test_cleared_log_is_not_saved(app, files, busy):
+    busy.messages.setCurrentWidget(busy.messages.console)
+    busy.messages._clear()
+    assert busy.sessions.contents()["log"] == [] and console(busy) == []
+
+
+def test_long_log_keeps_the_newest(app, busy, monkeypatch):
+    monkeypatch.setattr(message_view, "LINES", 10)
+    for i in range(8):
+        busy.messages.log(f"entry {i}", ["a", "b"])
+    assert [e.text for e in busy.messages.entries] == ["entry 5", "entry 6", "entry 7"]
+
+
+def test_log_does_not_name_the_home_folder(app, busy, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: Path("/Users/ann"))
+    busy.messages.log("Open /Users/ann/p /Users/anna/q", ["/Users/ann"])
+    last = busy.sessions.contents()["log"][-1]
+    assert (last["text"], last["details"]) == ("Open ~/p /Users/anna/q", ["~"])
 
 
 def test_waves_window_activity_and_plain_view(app, files, busy):
@@ -289,7 +342,7 @@ def test_going_on_without_the_recording(app, files, busy, told, monkeypatch):
 
 
 def test_nothing_changes_if_it_cannot_be_opened(app, files, busy, told, monkeypatch, tmp_path):
-    before = look(busy)
+    before, log = look(busy), console(busy)
     (tmp_path / "bad.bajic").write_text("{")
     assert not busy.sessions.open(str(tmp_path / "bad.bajic"))
     gone = saved(tmp_path / "gone.bajic")
@@ -299,7 +352,7 @@ def test_nothing_changes_if_it_cannot_be_opened(app, files, busy, told, monkeypa
     (tmp_path / "rtl").mkdir()
     (tmp_path / "rtl" / "x.sv").write_text("// nothing\n")
     assert not busy.sessions.open(str(gone))
-    assert look(busy) == before and len(told) == 3
+    assert look(busy) == before and len(told) == 3 and console(busy)[:len(log)] == log
 
 
 def test_schematic_opens_as_the_block_diagram(app, files, busy):
