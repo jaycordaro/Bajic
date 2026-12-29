@@ -411,7 +411,8 @@ plane tab from RTL.
 - `lint.py` finds mistakes in the structure, `verilator_link.py` runs Verilator, and `lint_view.py` lists what they find
 - `activity.py` counts how much signals change, and `activity_view.py` lists that
 
-Tests: `python -m pytest tests` (needs pytest).
+Tests: `python -m pytest tests` (needs pytest). GitHub runs them on Linux for every pull request, without Yosys, Verilator
+and asm2rtl; the summary of the run lists what was skipped.
 
 ## License
 
