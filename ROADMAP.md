@@ -26,7 +26,7 @@ A feature gets four ticks, in this order:
 | [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
 | [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | ✅ | [#18](https://github.com/jaycordaro/Bajic/pull/18) |
 | [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | ✅ | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
-| [P11](docs/roadmap-spec.md#p11) | Native MCP server | ✅ | ✅ | ✅ | – | builds on P10 |
+| [P11](docs/roadmap-spec.md#p11) | Native MCP server | ✅ | ✅ | ✅ | – | [#20](https://github.com/jaycordaro/Bajic/pull/20) |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | – | – | – | – | builds on estimates |
 | [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | – | – | – | – | builds on asm2rtl |
 | [P14](docs/roadmap-spec.md#p14) | Hardware-aware Git diff | – | – | – | – |  |
@@ -117,7 +117,7 @@ is no file with the key; it can be copied from the window.
 - [x] Four more tools: `waves_list`, `waves_add`, and with `--edit` `reload` and `open_recording`
 - [x] The acceptance checks in P11.5
 - [x] Commit
-- [ ] Open the pull request
+- [x] Open the pull request ([#20](https://github.com/jaycordaro/Bajic/pull/20))
 - [ ] Merge
 
 Different from the specification: the client names the session, instead of the path of a file that changes each time.
