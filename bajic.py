@@ -33,6 +33,7 @@ import command_text
 import commands
 import estimate
 import flow
+import fsm
 import liberty
 import model
 import queries
@@ -54,6 +55,7 @@ from lint_view import LEVELS, LintView, badge
 from estimate_view import EstimateView
 from nav_view import NavView
 from path_view import PathView
+from state_view import StateView
 from message_view import MessageView, Status
 from netlist import Netlist
 from remote_view import Remote
@@ -120,6 +122,7 @@ class Window(QMainWindow):
         self.nav.source_wanted.connect(self._show_module)
         self.nav.schematic_wanted.connect(self.show_schematic)
         self.nav.estimate_wanted.connect(self.show_estimate)
+        self.nav.states_wanted.connect(self.show_states)
         split.addWidget(self.nav)
         split.addWidget(left)
         self.source.word_clicked.connect(self.click_word)
@@ -155,11 +158,17 @@ class Window(QMainWindow):
         self.path_view = PathView(self.colors)
         self.path_view.chosen.connect(self.show_end)
         self.path_view.told.connect(lambda text: self.info.setText(text))
+        self.state_view = StateView(self.colors)
+        self.state_view.wanted.connect(self._want_states)
+        self.state_view.chosen.connect(self.show_state_code)
+        self.state_view.waves_wanted.connect(lambda m: self._add_waves([m.symbol]))
+        self.waves.moved.connect(lambda: self.state_view.show_time(self.waves.cursor))
         self.checker = verilator_link.Checker(self)
         self.checker.done.connect(self._checked)
         self._checker_note = ""                  # what became of Verilator
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
-                                    self.flow_view, self.clock_view, self.activity_view, self.lint_view, self.path_view)
+                                    self.flow_view, self.clock_view, self.activity_view, self.lint_view, self.path_view,
+                                    self.state_view)
         self.messages.cleared.connect(self._cleared)
         self.messages.console.line.entered.connect(self.command)
         self.messages.console.line.complete = lambda text: commands.complete(self.context(), text)
@@ -204,6 +213,7 @@ class Window(QMainWindow):
         self.diagram.trace_wanted.connect(self.trace)
         self.diagram.schematic_wanted.connect(lambda box: self.show_schematic(box.target))
         self.diagram.estimate_wanted.connect(lambda box: self.show_estimate(box.target))
+        self.diagram.states_wanted.connect(lambda box: self.show_states(box.target))
         self.diagram.logic_wanted.connect(self._net_logic)
         self.diagram.plain_wanted.connect(self.show_plain)
         self.compiler = yosys_link.Compiler(self)
@@ -374,7 +384,8 @@ class Window(QMainWindow):
         swap.setdefault(old.rgba(), self.link_color)
         for tree in self.findChildren(QTreeWidget):
             recolor(tree, swap)
-        for view in (self.diagram, self.flow_view.diagram, self.path_view.diagram, self.source, self.waves):
+        for view in (self.diagram, self.flow_view.diagram, self.path_view.diagram, self.state_view.graph,
+                     self.state_view.chart, self.source, self.waves):
             view.recolor()
         self.messages.recolor(swap)
         self._color_domains()                    # for the legend
@@ -466,6 +477,7 @@ class Window(QMainWindow):
         return None
 
     def _use(self, design):
+        states = self.state_view.module and self.state_view.module.path, self.state_view.machine
         self.design, self.tracer = design, tracing.Tracer(design)
         self.index = SourceIndex(design)
         self._stop_yosys()
@@ -473,6 +485,7 @@ class Window(QMainWindow):
         self.nav.show_design(design)
         self.estimate_view.clear()
         self.path_view.clear()
+        self.state_view.clear()
         self.found_clocks = None
         self.clock_view.clear()
         if self.domains_action.isChecked():
@@ -483,6 +496,8 @@ class Window(QMainWindow):
         if self.lint_action.isChecked():
             self._find_mistakes()
         self._link()
+        if states[0] and (module := design.find(states[0])):
+            self._find_states(module, states[1].name if states[1] else "")
         count, self.report = design.problems()
         self.problems.setText(f"{count} problem{'s' * (count != 1)} in the source")
         self.problems.setVisible(count > 0)
@@ -880,6 +895,32 @@ class Window(QMainWindow):
             self.source.show_file(*end.where, html.escape(title), end.module)
         self.info.setText(f"<b>{html.escape(end.name)}</b>: {html.escape(end.kind)}")
 
+    # ---- state machines
+    def show_states(self, module):
+        """Draw the state machines of a module."""
+        self._find_states(module)
+        self.messages.open(self.state_view)
+        found = self.state_view.found
+        self.info.setText(f"{len(found) or 'No'} state machine{'s' * (len(found) != 1)} in "
+                          f"<b>{html.escape(module.path)}</b>")
+
+    def _find_states(self, module, name=""):
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found = [] if module.symbol.isInterface else fsm.Machines(self.tracer, module).found
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.state_view.show_machines(module, found, name)
+
+    def _want_states(self):
+        """For the tab, if it is opened by itself."""
+        if self.design is not None and self.here is not None:
+            self._find_states(self.here)
+
+    def show_state_code(self, machine, where):
+        self._reveal(machine.module, [f"{machine.module.path}.{machine.name}"])
+        self.source.show_file(*where, html.escape(machine.module.module), machine.module)
+
     # ---- waves
     def toggle_waves(self):
         if self.dump is None:
@@ -981,6 +1022,7 @@ class Window(QMainWindow):
                 if row.signal:
                     row.signal.radix = row.radix
         self.finder = active.Finder(self.tracer, self.link) if self.link else None
+        self.state_view.show_link(self.link, self.dump.time_text if self.dump else str)
         self.waves.show_dump(self.dump, self._waves_note())
         if self.link is None:
             self.activity_action.setChecked(False)

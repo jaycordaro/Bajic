@@ -171,7 +171,7 @@ def test_menus(window):
     window.nav.box.setText("u_tx.sh")
     window.nav.search()
     actions = {a.text(): a for a in window.nav.menu_for(window.nav.results.topLevelItem(0)).actions()}
-    assert list(actions) == ["Show RTL", "Show schematic", "Show estimates", "Copy path"]
+    assert list(actions) == ["Show RTL", "Show schematic", "Show estimates", "Show state machines", "Copy path"]
     actions["Copy path"].trigger()
     assert QApplication.clipboard().text() == "soc_top.u_uart.u_tx.sh"
     actions["Show RTL"].trigger()

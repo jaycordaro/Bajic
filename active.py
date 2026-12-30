@@ -735,6 +735,8 @@ def _narrow(read, to):
 # ------------------------------------------------------------------ the driver of a signal
 
 class Finder:
+    run_type = _Run
+
     def __init__(self, tracer, link):
         self.tracer, self.link = tracer, link
         self._track = False
@@ -948,7 +950,7 @@ class Finder:
         """(time of the clock edge or None, the _Run) for code at a time."""
         node = c.node
         if node.kind != K.ProceduralBlock:
-            run = _Run(c.body, lambda s: self._value(s, time))
+            run = self.run_type(c.body, lambda s: self._value(s, time))
             run.track, run.time = self._track, time
             if node.kind == K.ContinuousAssign:
                 run._prepare(node.assignment)
@@ -979,7 +981,7 @@ class Finder:
             if edge is None or _key(symbol) in fired:
                 return self._value(symbol, time if edge is None else edge)
             return self._value(symbol, edge, before=True)
-        run = _Run(c.body, value)
+        run = self.run_type(c.body, value)
         run.track, run.time, run.edge, run.fired = self._track, time, edge, fired
         run._prepare(body)
         try:

@@ -328,6 +328,7 @@ class Diagram(QGraphicsView):
     trace_wanted = pyqtSignal(str, object, str)     # name, slang symbols, DRIVERS or LOADS
     schematic_wanted = pyqtSignal(object)     # Box, from the context menu
     estimate_wanted = pyqtSignal(object)      # Box, from the context menu
+    states_wanted = pyqtSignal(object)        # Box, from the context menu
     logic_wanted = pyqtSignal(object)         # Net, from the context menu
     plain_wanted = pyqtSignal()               # the usual colours again
     message = pyqtSignal(str)
@@ -663,6 +664,7 @@ class Diagram(QGraphicsView):
             menu.addAction("Show RTL", lambda: self.source_wanted.emit(box))
             menu.addAction("Show schematic", lambda: self.schematic_wanted.emit(box))
             menu.addAction("Show estimates", lambda: self.estimate_wanted.emit(box))
+            menu.addAction("Show state machines", lambda: self.states_wanted.emit(box))
             if box.kind != "logic" and box.count == 1:
                 self.waves_menu(menu, f"the ports of {box.name}", None, box)
         if box.where:
