@@ -2,9 +2,9 @@
 import html
 import textwrap
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
-from PyQt6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView
 
 from asm_chart import EXIT, OUTPUT, STATE, TEST, Block, Chart, arrange, columns
 from fsm import OTHER
@@ -240,7 +240,7 @@ class _Line(QGraphicsItem):
 
 
 class AsmGraph(Canvas):
-    place_clicked = pyqtSignal(tuple)             # (file, line)
+    place_clicked = Signal(object)            # (file, line)
 
     def __init__(self, colors):
         super().__init__(colors)

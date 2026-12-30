@@ -4,9 +4,9 @@ import html
 import math
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QPolygonF
-from PyQt6.QtWidgets import (QButtonGroup, QComboBox, QGraphicsItem, QHBoxLayout, QHeaderView, QLabel, QSplitter,
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetricsF, QPainterPath, QPainterPathStroker, QPen, QPolygonF
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QGraphicsItem, QHBoxLayout, QHeaderView, QLabel, QSplitter,
                              QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from asm_view import AsmGraph, Canvas, short
@@ -120,8 +120,8 @@ class _Arrow(QGraphicsItem):
 
 
 class StateGraph(Canvas):
-    state_clicked = pyqtSignal(str)               # its bits
-    arrow_clicked = pyqtSignal(object)            # list of fsm.Transition
+    state_clicked = Signal(str)               # its bits
+    arrow_clicked = Signal(object)            # list of fsm.Transition
 
     def __init__(self, colors):
         super().__init__(colors)
@@ -293,9 +293,9 @@ class StateGraph(Canvas):
 
 
 class StateView(QWidget):
-    wanted = pyqtSignal()                         # the machines of the module that is shown
-    chosen = pyqtSignal(object, tuple)            # Machine or Problem, (file, line)
-    waves_wanted = pyqtSignal(object)             # Machine
+    wanted = Signal()                         # the machines of the module that is shown
+    chosen = Signal(object, object)           # Machine or Problem, (file, line)
+    waves_wanted = Signal(object)             # Machine
 
     def __init__(self, colors):
         super().__init__()

@@ -3,8 +3,8 @@ import re
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtTest import QTest
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
 
 import active
 import model
@@ -236,7 +236,7 @@ def test_further_back(window):
 
 
 def test_menu_entries(window):
-    from PyQt6.QtWidgets import QMenu
+    from PySide6.QtWidgets import QMenu
 
     def entries(name):
         menu = QMenu(window)

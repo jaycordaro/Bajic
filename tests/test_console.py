@@ -2,8 +2,8 @@
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import Qt
-from PyQt6.QtTest import QTest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 
 import bajic
 import commands
@@ -89,7 +89,7 @@ def test_mistakes_leave_the_line_usable(pipe):
 
 
 def test_a_mistake_in_bajic_leaves_the_line_usable(pipe, monkeypatch):
-    from PyQt6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
     monkeypatch.setattr(commands, "run", lambda *a: 1 / 0)
     with pytest.raises(ZeroDivisionError):
         pipe.command("design info")

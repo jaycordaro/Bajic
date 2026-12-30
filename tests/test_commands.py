@@ -367,7 +367,7 @@ def test_x_of_some_bits(tmp_path):
 # ------------------------------------------------------------------ the terminal
 
 def bajic(*args, folder=ROOT, **env):
-    """Run it as a user does, where PyQt6 cannot be used and there is no display."""
+    """Run it as a user does, where PySide6 cannot be used and there is no display."""
     return subprocess.run([sys.executable, str(ROOT / "bajic.py"), *map(str, args)], cwd=folder, text=True,
                           capture_output=True, timeout=60, env={
                               **{k: v for k, v in os.environ.items() if k not in ("DISPLAY", "QT_QPA_PLATFORM")},
@@ -377,7 +377,7 @@ def bajic(*args, folder=ROOT, **env):
 @pytest.fixture
 def no_qt(tmp_path):
     (tmp_path / "none").mkdir()
-    (tmp_path / "none" / "PyQt6.py").write_text("raise ImportError('Qt was needed')")
+    (tmp_path / "none" / "PySide6.py").write_text("raise ImportError('Qt was needed')")
     return {"PYTHONPATH": str(tmp_path / "none")}
 
 

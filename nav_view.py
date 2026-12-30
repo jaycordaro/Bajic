@@ -1,6 +1,6 @@
 """The panel at the far left: a tree of the instances, and a search box above it."""
-from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
-from PyQt6.QtWidgets import (QApplication, QHeaderView, QLabel, QLineEdit, QMenu, QStackedWidget,
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtWidgets import (QApplication, QHeaderView, QLabel, QLineEdit, QMenu, QStackedWidget,
                              QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import search
@@ -83,12 +83,12 @@ class _Tree(QTreeWidget):
 
 
 class NavView(QWidget):
-    place_chosen = pyqtSignal(object)             # search.Place, from the tree
-    entry_chosen = pyqtSignal(object)             # search.Entry
-    source_wanted = pyqtSignal(object)            # model.Module, from the context menu
-    schematic_wanted = pyqtSignal(object)         # model.Module, from the context menu
-    estimate_wanted = pyqtSignal(object)          # model.Module, from the context menu
-    states_wanted = pyqtSignal(object)            # model.Module, from the context menu
+    place_chosen = Signal(object)             # search.Place, from the tree
+    entry_chosen = Signal(object)             # search.Entry
+    source_wanted = Signal(object)            # model.Module, from the context menu
+    schematic_wanted = Signal(object)         # model.Module, from the context menu
+    estimate_wanted = Signal(object)          # model.Module, from the context menu
+    states_wanted = Signal(object)            # model.Module, from the context menu
 
     def __init__(self, colors):
         super().__init__()

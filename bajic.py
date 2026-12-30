@@ -20,9 +20,9 @@ import cli
 if __name__ == "__main__":
     cli.run_commands()                           # before Qt, which a server may not have
 
-from PyQt6.QtCore import QEvent, QProcess, Qt, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QAction, QActionGroup, QFont, QKeySequence
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog,
+from PySide6.QtCore import QEvent, QProcess, Qt, Signal, Slot
+from PySide6.QtGui import QAction, QActionGroup, QFont, QKeySequence
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog,
                              QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
                              QPushButton, QSizePolicy, QSplitter, QToolBar, QToolButton,
                              QTreeWidget, QVBoxLayout, QWidget)
@@ -78,7 +78,7 @@ class Schematic:
 
 
 class Window(QMainWindow):
-    unreadable = pyqtSignal(str)         # why a recording cannot be read any further; from any thread
+    unreadable = Signal(str)         # why a recording cannot be read any further; from any thread
 
     def __init__(self, defines=(), incdirs=()):
         super().__init__()
@@ -228,6 +228,7 @@ class Window(QMainWindow):
         self.statusBar().addWidget(self.info, 1)
         self.remote = Remote(self)
         self._build_menu()
+        self._closed = False
         self.unreadable.connect(self._tell_unreadable, Qt.ConnectionType.QueuedConnection)
         self.diagram.message.connect(self.info.setText)
         self.stop = QPushButton("Stop Yosys", flat=True)
@@ -994,9 +995,10 @@ class Window(QMainWindow):
         self.tell(QMessageBox.warning, "Cannot show the waves", error)
         return None
 
-    @pyqtSlot(str)
+    @Slot(str)
     def _tell_unreadable(self, text):
-        self.tell(QMessageBox.warning, "Cannot show all waves", text)
+        if not self._closed:                     # it may arrive after that
+            self.tell(QMessageBox.warning, "Cannot show all waves", text)
 
     def close_waves(self):
         self.dump = None
@@ -1373,6 +1375,7 @@ class Window(QMainWindow):
         if not self.sessions.may_leave():
             event.ignore()
             return
+        self._closed = True
         self.remote.stop()
         self.compiler.cancel()
         self.checker.cancel()

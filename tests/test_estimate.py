@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 
 import pytest
-from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 import estimate
 import model

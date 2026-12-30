@@ -1,6 +1,6 @@
 """State machines: reading them from the code, and following them in a recording."""
 import pytest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 import active
 import bajic

@@ -181,7 +181,7 @@ def test_a_window_that_is_closed_and_opened_again(window):
         done = threading.Event()
         todo.append((what, done))
         assert done.wait(10)
-    from PyQt6.QtCore import QTimer
+    from PySide6.QtCore import QTimer
     timer = QTimer()
     timer.timeout.connect(lambda: [(w(), d.set()) for w, d in [todo.pop()]] if todo else None)
     timer.start(5)
@@ -304,7 +304,7 @@ def test_starting_it():
 
 
 def test_it_needs_neither_qt_nor_slang():
-    code = "import sys, bajic_mcp; print([m for m in sys.modules if m.split('.')[0] in ('PyQt6', 'pyslang')])"
+    code = "import sys, bajic_mcp; print([m for m in sys.modules if m.split('.')[0] in ('PySide6', 'pyslang')])"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT,
                        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     assert r.stdout.strip() == "[]", r.stderr

@@ -4,6 +4,7 @@ asm2rtl runs as its own program with its own Python environment. This file is al
 is run there:   python asm_link.py [--check] ASM2RTL_FOLDER REQUEST
 where REQUEST is JSON with the module, its files, and the defines, incdirs and params to read it with.
 """
+import importlib
 import importlib.util
 import inspect
 import json
@@ -59,8 +60,9 @@ def main():
         os._exit(0)
 
     import asm2rtl
-    from PyQt6.QtCore import QTimer
-    from PyQt6.QtWidgets import QApplication
+    qt = "PySide6" if "PySide6" in sys.modules else "PyQt6"        # what this asm2rtl uses; never both in one program
+    QTimer = importlib.import_module(qt + ".QtCore").QTimer
+    QApplication = importlib.import_module(qt + ".QtWidgets").QApplication
     sys.excepthook = asm2rtl.report_error
     app = QApplication(sys.argv[:1])
     app.setApplicationName("asm2rtl")

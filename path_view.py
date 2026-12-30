@@ -1,8 +1,8 @@
 """The tab with the longest paths of an estimate: a list, and a drawing of the gates of the chosen one."""
 import html
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QSplitter,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QHeaderView, QLabel, QSplitter,
                              QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from diagram import Diagram
@@ -26,8 +26,8 @@ def _time(ns):
 
 
 class PathView(QWidget):
-    chosen = pyqtSignal(object)               # estimate.End: a place on a path
-    told = pyqtSignal(str)                    # about a gate
+    chosen = Signal(object)               # estimate.End: a place on a path
+    told = Signal(str)                    # about a gate
 
     def __init__(self, colors):
         super().__init__()

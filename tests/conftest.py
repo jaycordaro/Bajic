@@ -11,14 +11,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 @pytest.fixture(scope="session")
 def app():
-    from PyQt6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
     return QApplication.instance() or QApplication([])
 
 
 @pytest.fixture(autouse=True)
 def own_settings(monkeypatch, tmp_path):
     """Keep the tests away from what the user chose."""
-    from PyQt6.QtCore import QSettings
+    from PySide6.QtCore import QSettings
 
     import theme
     monkeypatch.setattr(theme, "settings",

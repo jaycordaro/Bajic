@@ -1,6 +1,6 @@
 """Colours for light and dark mode, and the choice between them."""
-from PyQt6.QtCore import QSettings, Qt
-from PyQt6.QtGui import QColor, QGuiApplication, QPalette
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QPalette
 
 SCHEMES = {"System": Qt.ColorScheme.Unknown, "Light": Qt.ColorScheme.Light, "Dark": Qt.ColorScheme.Dark}
 

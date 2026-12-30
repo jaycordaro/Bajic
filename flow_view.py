@@ -2,8 +2,8 @@
 import html
 import textwrap
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton,
                              QVBoxLayout, QWidget)
 
 from diagram import BoxItem, Diagram
@@ -31,8 +31,8 @@ class FlowDiagram(Diagram):
 
 
 class FlowView(QWidget):
-    chosen = pyqtSignal(object)               # flow.Step
-    waves_wanted = pyqtSignal(object)         # flow.Step
+    chosen = Signal(object)               # flow.Step
+    waves_wanted = Signal(object)         # flow.Step
 
     def __init__(self, colors):
         super().__init__()

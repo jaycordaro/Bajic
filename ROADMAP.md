@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-11 of 30 merged, 2 begun (the first part of P26 is merged, P13 is in an open pull request), 17 not started. Last checked on 30 December 2026.
+12 of 31 merged, 2 begun (the first part of P26 is merged, P31 is in an open pull request), 17 not started. Last checked on 30 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -28,7 +28,7 @@ A feature gets four ticks, in this order:
 | [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | ✅ | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
 | [P11](docs/roadmap-spec.md#p11) | Native MCP server | ✅ | ✅ | ✅ | ✅ | [#20](https://github.com/jaycordaro/Bajic/pull/20) |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | ✅ | ✅ | ✅ | ✅ | [#21](https://github.com/jaycordaro/Bajic/pull/21) |
-| [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | ✅ | ✅ | ✅ | – | [#22](https://github.com/jaycordaro/Bajic/pull/22), on top of P12 |
+| [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | ✅ | ✅ | ✅ | ✅ | [#22](https://github.com/jaycordaro/Bajic/pull/22) |
 | [P14](docs/roadmap-spec.md#p14) | Hardware-aware Git diff | – | – | – | – |  |
 | [P15](docs/roadmap-spec.md#p15) | Waveform comparison | – | – | – | – | builds on P04 |
 | [P16](docs/roadmap-spec.md#p16) | Protocol decoding | – | – | – | – |  |
@@ -46,6 +46,7 @@ A feature gets four ticks, in this order:
 | [P28](docs/roadmap-spec.md#p28) | Performance benchmarks | – | – | – | – |  |
 | [P29](docs/roadmap-spec.md#p29) | Standalone application distribution | – | – | – | – |  |
 | [P30](docs/roadmap-spec.md#p30) | Command-line analysis reports | – | – | – | – | builds on P09 |
+| P31 | PySide6 instead of PyQt6, for release 1.0 | ✅ | – | ✅ | – | [#23](https://github.com/jaycordaro/Bajic/pull/23); not in the specification |
 
 Also merged, but not a feature in the list: native Yosys, and designs in `/tmp` on Linux ([#14](https://github.com/jaycordaro/Bajic/pull/14)).
 
@@ -148,14 +149,28 @@ a loop of gates are not listed. The delays are for comparing paths, and usually 
 - [x] An ASM chart of the same machine, with outputs, register transfers and decisions, that follows the cursor too
 - [x] The acceptance checks in P13
 - [x] Commit
-- [x] Open the pull request ([#22](https://github.com/jaycordaro/Bajic/pull/22)), to be merged after the one of P12
-- [ ] Merge
+- [x] Open the pull request ([#22](https://github.com/jaycordaro/Bajic/pull/22))
+- [x] Merge
 
 Different from the specification: Bajic reads the state machines itself, so asm2rtl is not needed. “View as ASM +
 datapath” still opens asm2rtl. The ASM chart inside Bajic was added. State machines in a struct, in several registers or
 in a netlist are not found.
 
-### 8. P08: reset domains, with P18: register inventory
+### 8. P31: PySide6 instead of PyQt6
+
+Added after the specification, to prepare for release 1.0: PySide6 can be used under the LGPL, PyQt6 only under the GPL or a
+commercial licence.
+
+- [x] Bajic and its tests use PySide6. asm2rtl is its own program and can keep PyQt6
+- [x] A window that is closed shows no more messages, as PySide6 keeps it in memory
+- [x] All tests pass on macOS, and the pictures are the same as with PyQt6
+- [ ] Try it by hand: menus, file dialogs, the separate waves window, dark mode, sessions
+- [ ] The tests pass on Linux
+- [x] Commit
+- [x] Open the pull request ([#23](https://github.com/jaycordaro/Bajic/pull/23))
+- [ ] Merge
+
+### 9. P08: reset domains, with P18: register inventory
 
 P18 needs the reset, enable and clock of each register, which P08 finds.
 
@@ -173,5 +188,6 @@ A tick means that it is decided. The others are the defaults that the specificat
 | D6 | When CI starts | a small job while P09–P11 are built | P26 | ✅ |
 | D7 | First package | macOS | P29 | – |
 
-P29 also has a licence question: PyQt6 is under the GPL or a commercial licence, and Bajic under Apache 2.0. Settle what
-that means for an application that contains both before publishing one.
+Bajic uses PySide6 instead of PyQt6 from release 1.0 on. PyQt6 is under the GPL or a commercial licence; PySide6 can also be
+used under the LGPL. An application that contains it (P29) has to follow the terms of the LGPL, such as including the licence
+texts and letting people replace the Qt libraries. Check these before publishing one.

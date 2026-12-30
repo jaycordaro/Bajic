@@ -2,9 +2,9 @@
 import html
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont
-from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QStackedWidget,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QStackedWidget,
                              QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from lint import BAD, CHECK, NOTE, RULES
@@ -43,8 +43,8 @@ def badge(findings):
 
 
 class LintView(QWidget):
-    wanted = pyqtSignal()                     # look for mistakes
-    chosen = pyqtSignal(object)               # Finding
+    wanted = Signal()                     # look for mistakes
+    chosen = Signal(object)               # Finding
 
     def __init__(self, colors):
         super().__init__()
