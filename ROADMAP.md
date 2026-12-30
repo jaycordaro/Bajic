@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-8 of 30 merged, 2 begun (the first part of P26 is merged, P10 is on a branch), 20 not started. Last checked on 29 December 2026.
+8 of 30 merged, 2 begun (the first part of P26 is merged, P10 is in an open pull request), 20 not started. Last checked on 29 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -25,7 +25,7 @@ A feature gets four ticks, in this order:
 | [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | ✅ | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
 | [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
 | [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | ✅ | [#18](https://github.com/jaycordaro/Bajic/pull/18) |
-| [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | – | branch `feature/socket` |
+| [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | – | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
 | [P11](docs/roadmap-spec.md#p11) | Native MCP server | – | – | – | – | builds on P10 |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | – | – | – | – | builds on estimates |
 | [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | – | – | – | – | builds on asm2rtl |
@@ -100,7 +100,7 @@ Some X traces in a large recording take up to 7 seconds.
 - [x] The window can be used while a trace runs, and an answer about an old design is refused
 - [x] The acceptance checks in P10.4
 - [x] Commit
-- [ ] Open the pull request
+- [x] Open the pull request ([#19](https://github.com/jaycordaro/Bajic/pull/19))
 - [ ] Merge
 
 Different from the specification: navigation needs no separate permission (D2), the parameter with the key is called
