@@ -12,8 +12,8 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-9 of 30 merged, 4 begun (the first part of P26 is merged, P11 is in an open pull request, P12 and P13 are committed on
-branches), 17 not started. Last checked on 30 December 2026.
+9 of 30 merged, 4 begun (the first part of P26 is merged, P11, P12 and P13 are in open pull
+requests), 17 not started. Last checked on 30 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -28,8 +28,8 @@ branches), 17 not started. Last checked on 30 December 2026.
 | [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | ✅ | [#18](https://github.com/jaycordaro/Bajic/pull/18) |
 | [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | ✅ | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
 | [P11](docs/roadmap-spec.md#p11) | Native MCP server | ✅ | ✅ | ✅ | – | [#20](https://github.com/jaycordaro/Bajic/pull/20) |
-| [P12](docs/roadmap-spec.md#p12) | Critical path visualization | ✅ | ✅ | ✅ | – | branch `feature/critical-path` |
-| [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | ✅ | ✅ | ✅ | – | branch `feature/fsm`, on top of P12 |
+| [P12](docs/roadmap-spec.md#p12) | Critical path visualization | ✅ | ✅ | ✅ | – | [#21](https://github.com/jaycordaro/Bajic/pull/21) |
+| [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | ✅ | ✅ | ✅ | – | [#22](https://github.com/jaycordaro/Bajic/pull/22), on top of P12 |
 | [P14](docs/roadmap-spec.md#p14) | Hardware-aware Git diff | – | – | – | – |  |
 | [P15](docs/roadmap-spec.md#p15) | Waveform comparison | – | – | – | – | builds on P04 |
 | [P16](docs/roadmap-spec.md#p16) | Protocol decoding | – | – | – | – |  |
@@ -134,7 +134,7 @@ Lists of drivers and loads end after 100 places and say how many there are. Name
 - [x] A drawing of each path, with links to the source
 - [x] The acceptance checks in P12
 - [x] Commit
-- [ ] Open the pull request
+- [x] Open the pull request ([#21](https://github.com/jaycordaro/Bajic/pull/21))
 - [ ] Merge
 
 Different from the specification: a path is drawn on its own, not marked in the schematic. Only gates that still have a
@@ -149,7 +149,7 @@ a loop of gates are not listed. The delays are for comparing paths, and usually 
 - [x] An ASM chart of the same machine, with outputs, register transfers and decisions, that follows the cursor too
 - [x] The acceptance checks in P13
 - [x] Commit
-- [ ] Open the pull request, after the one of P12
+- [x] Open the pull request ([#22](https://github.com/jaycordaro/Bajic/pull/22)), to be merged after the one of P12
 - [ ] Merge
 
 Different from the specification: Bajic reads the state machines itself, so asm2rtl is not needed. “View as ASM +
