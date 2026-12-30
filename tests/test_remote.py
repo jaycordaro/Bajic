@@ -581,9 +581,9 @@ def test_closing_the_window(window):
     assert p.read() is None and not file.exists()
 
 
-def test_the_example_in_the_readme(tmp_path):
-    """Starts Bajic as a user does, and runs the program of the README."""
-    code = re.search(r"```python\n(import json.*?)```", (ROOT / "README.md").read_text(), re.S)[1]
+def test_socket_example_in_automation_guide(tmp_path):
+    """Starts Bajic as a user does, and runs the program in the automation guide."""
+    code = re.search(r"```python\n(import json.*?)```", (ROOT / "docs" / "automation.md").read_text(), re.S)[1]
     (tmp_path / "ask.py").write_text(code)
     env = {**os.environ, "HOME": str(tmp_path), "QT_QPA_PLATFORM": "offscreen", "PYTHONDONTWRITEBYTECODE": "1"}
     bajic_ = subprocess.Popen([sys.executable, str(ROOT / "bajic.py"), "--listen-local", str(DATA / "pipe.sv"), "--waves",
