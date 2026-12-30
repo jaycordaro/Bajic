@@ -7,6 +7,7 @@ import json
 import os
 import sys
 
+import remote
 import session
 
 
@@ -14,6 +15,12 @@ def _port(text):
     if not text.isascii() or not text.isdigit() or int(text[:9]) > 65535:
         raise argparse.ArgumentTypeError(f"{text} is not a port: 1 to 65535")
     return int(text)
+
+
+def _name(text):
+    if not remote.NAME.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"“{text}” cannot be a name: use letters, digits, _, - and . after a letter")
+    return text
 
 
 def arguments(argv=None):
@@ -34,6 +41,8 @@ def arguments(argv=None):
     p.add_argument("--edit", action="store_true",
                    help="with --listen-local: they may also read the source again, open recordings, remove waves and "
                         "save the session")
+    p.add_argument("--name", type=_name, help="with --listen-local: a name for the session, by which "
+                   "programs always find it, such as bajic_mcp.py")
     argv = list(sys.argv[1:] if argv is None else argv)
     for i, word in enumerate(argv):              # what follows can also be a folder
         if word == "--listen-local" and not (argv[i + 1:] and argv[i + 1].isascii() and argv[i + 1].isdigit()):
@@ -44,6 +53,8 @@ def arguments(argv=None):
         p.error("a session names its own files, -D, -I and --lib; only --waves can be given with it")
     if args.edit and args.listen is None:
         p.error("--edit goes with --listen-local")
+    if args.name and args.listen is None:
+        p.error("--name goes with --listen-local")
     if args.listen is not None and args.commands:
         p.error("--listen-local needs the window, and --command has none")
     if args.format and not args.commands:

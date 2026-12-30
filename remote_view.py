@@ -89,6 +89,7 @@ class Remote(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window, self.server, self.file, self.edit = window, None, None, False
+        self.name = ""                           # of the session, by which programs find it
         self._jobs = deque()
         self._busy = False
         self._asking = threading.Lock()          # one question at a time: they share what they look things up in
@@ -136,7 +137,7 @@ class Remote(QObject):
         self.button.setVisible(on)
         if on:
             clients = self.server.clients
-            self.button.setText(f"● Port {self.server.port}: {len(clients)} connected"
+            self.button.setText(f"● {self.name or f'Port {self.server.port}'}: {len(clients)} connected"
                                 + ", can change the session" * self.edit)
             self.button.setToolTip(html.escape(", ".join(c.name for c in clients)) or "No program is connected")
 
@@ -165,7 +166,7 @@ class Remote(QObject):
         gc.disable()                             # before there is another thread
         try:
             self.server = remote.Server(self._answer, port, self._welcome, self._changed.emit, self._report)
-            self.file = remote.write_file(self.server, edit)
+            self.file = remote.write_file(self.server, edit, self.name)
         except (OSError, OverflowError) as e:
             if self.server:
                 self.server.close()
@@ -217,7 +218,8 @@ class Remote(QObject):
     def _welcome(self, client):
         self._log.emit(f"[{client.name}] connected", False)
         self._changed.emit()
-        return {"api": commands.SCHEMA, "access": self._access(), "client": client.name}
+        return {"api": commands.SCHEMA, "access": self._access(), "client": client.name,
+                "instance": client.server.instance}
 
     def _report(self, name, error):
         sys.__excepthook__(*error)

@@ -1,0 +1,2 @@
+# For bajic_mcp.py, besides requirements.txt.
+mcp>=2.4.1,<3

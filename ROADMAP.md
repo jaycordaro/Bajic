@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-8 of 30 merged, 2 begun (the first part of P26 is merged, P10 is in an open pull request), 20 not started. Last checked on 29 December 2026.
+9 of 30 merged, 2 begun (the first part of P26 is merged, P11 is in an open pull request), 19 not started. Last checked on 30 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -25,8 +25,8 @@ A feature gets four ticks, in this order:
 | [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | ✅ | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
 | [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
 | [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | ✅ | [#18](https://github.com/jaycordaro/Bajic/pull/18) |
-| [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | – | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
-| [P11](docs/roadmap-spec.md#p11) | Native MCP server | – | – | – | – | builds on P10 |
+| [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | ✅ | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
+| [P11](docs/roadmap-spec.md#p11) | Native MCP server | ✅ | ✅ | ✅ | – | builds on P10 |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | – | – | – | – | builds on estimates |
 | [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | – | – | – | – | builds on asm2rtl |
 | [P14](docs/roadmap-spec.md#p14) | Hardware-aware Git diff | – | – | – | – |  |
@@ -101,7 +101,7 @@ Some X traces in a large recording take up to 7 seconds.
 - [x] The acceptance checks in P10.4
 - [x] Commit
 - [x] Open the pull request ([#19](https://github.com/jaycordaro/Bajic/pull/19))
-- [ ] Merge
+- [x] Merge
 
 Different from the specification: navigation needs no separate permission (D2), the parameter with the key is called
 `key`, and long lists are read on with `offset` and `revision` instead of a token. There is no IPv6. On Windows there
@@ -109,19 +109,21 @@ is no file with the key; it can be copied from the window.
 
 ### 5. P11: MCP server
 
-Not started. It builds on P10.
-
-- [ ] Named sessions: `--listen-local --name pipe` always writes `~/.bajic/pipe.json`, so that a client is set up once.
+- [x] Named sessions: `--listen-local --name pipe` always writes `~/.bajic/pipe.json`, so that a client is set up once.
       The key in it is still new each time. If that session is not open, the client gets an error, not another window
-- [ ] An MCP server over standard input and output that connects to one open window (D5)
-- [ ] The tools of P11.3, which give facts only (D4): 25 search results unless more are asked for, 100 at most, and 30
+- [x] An MCP server over standard input and output that connects to one open window (D5)
+- [x] The tools of P11.3, which give facts only (D4): 25 search results unless more are asked for, 100 at most, and 30
       steps in a trace
-- [ ] The acceptance checks in P11.5
-- [ ] Commit
+- [x] Four more tools: `waves_list`, `waves_add`, and with `--edit` `reload` and `open_recording`
+- [x] The acceptance checks in P11.5
+- [x] Commit
 - [ ] Open the pull request
 - [ ] Merge
 
 Different from the specification: the client names the session, instead of the path of a file that changes each time.
+If a window is closed and opened again under the same name, the server connects to it at the next question and says that it
+is a new one. The tools have short names (`find`, not `bajic_find`), as clients put the name of the server before them.
+Lists of drivers and loads end after 100 places and say how many there are. Named sessions do not work on Windows.
 
 ### 6. P08: reset domains, with P18: register inventory
 
