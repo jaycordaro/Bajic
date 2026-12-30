@@ -20,6 +20,7 @@ One usecase for connecting other programs is assist in understanding or debuggin
 - [From the source to the diagram](#from-the-source-to-the-diagram)
 - [Schematics](#schematics)
 - [Estimates](#estimates)
+  - [Longest paths](#longest-paths)
 - [Waves](#waves)
   - [Active driver](#active-driver)
   - [Trace back through time](#trace-back-through-time)
@@ -32,6 +33,8 @@ One usecase for connecting other programs is assist in understanding or debuggin
 - [Commands in the console](#commands-in-the-console)
 - [Let other programs connect](#let-other-programs-connect)
   - [Connect a language model](#connect-a-language-model)
+- [State machines](#state-machines)
+  - [ASM chart](#asm-chart)
 - [View as ASM + datapath](#view-as-asm--datapath)
 - [Limits](#limits)
 - [Code](#code)
@@ -556,6 +559,51 @@ print(ask("wave.value", signal="pipe.q", at="60ns"))
 `command.list` describes the methods and their parameters. Each answer has a `revision`; a request that gives one is refused
 if the design or the recording has changed since. Keep the connection open until the answer is there: closing it stops the
 work. There can be four programs at a time, and an answer may take 30 seconds.
+
+### Connect a language model
+
+Both ways need an open window. Give its session a name, so that it can always be found:
+```bash
+.venv/bin/python bajic.py tests/data/mix.sv --waves tests/data/mix.vcd --listen-local --name mix
+```
+Add `--edit` to let the model read the source again or open another recording.
+
+**With MCP** (recommended): the model gets 15 tools and their descriptions from `bajic_mcp.py`, an
+[MCP](https://modelcontextprotocol.io) server. Install one more package:
+```bash
+.venv/bin/pip install -r requirements-mcp.txt
+```
+Then tell your program about the server once, with the full paths on your computer.
+
+Claude Code:
+```bash
+claude mcp add bajic -- /path/to/Bajic/.venv/bin/python /path/to/Bajic/bajic_mcp.py --name mix
+```
+Codex and the ChatGPT desktop app, which share their settings:
+```bash
+codex mcp add bajic -- /path/to/Bajic/.venv/bin/python /path/to/Bajic/bajic_mcp.py --name mix
+```
+Start a new chat and ask, for example, “which signals are in mix, and what drives mix.q?”
+
+**Straight to the socket:** for your own scripts, or a model that can run programs on your computer. It needs no
+package. Use the Python example above with the file of the session, `~/.bajic/mix.json`, or tell the model:
+
+> Bajic is open on this computer. Connect as “Let other programs connect” in README.md describes, with the file
+> `~/.bajic/mix.json`. Do not print the key. Call `command.list` first, then tell me what drives `mix.q`.
+
+A model that runs only in a web browser cannot reach your computer in either way.
+
+With MCP:
+
+- **What it can do:** ask and trace, and move what the window shows. With `--edit` it can also read the source again after
+  a change, and open another recording. It cannot save, remove waves or write to the source.
+- **What it gets:** names, values, connections, and files with their lines, but no source text. The model may run on another
+  company's computers.
+- **Which window:** only the one with that name. If it is not open, the model is told so. If you open it again, it is found
+  again, with a new key. Two windows cannot have the same name. For a session without a name there is
+  `--connection FILE` instead of `--name`.
+
+Names are for macOS and Linux only.
 
 ## State machines
 
