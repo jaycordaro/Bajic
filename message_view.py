@@ -8,9 +8,10 @@ from datetime import date, datetime
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor, QTextFormat
-from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QPlainTextEdit, QTabWidget, QToolButton,
+from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QTabWidget, QToolButton,
                              QWidget)
 
+from command_line import Console
 from trace_view import TraceView
 
 LINES = 10000                                 # kept in the console
@@ -83,13 +84,9 @@ class MessageView(QTabWidget):
         self.window_actions = []                 # set by the window
         self.setDocumentMode(True)
         self.traces = TraceView(font, colors)
-        self.console = QPlainTextEdit(readOnly=True)
-        self.console.setMaximumBlockCount(LINES)
-        self.console.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.console.setFrameShape(QPlainTextEdit.Shape.NoFrame)
         small = QFont(font)
         small.setPointSizeF(self.traces.font().pointSizeF())
-        self.console.setFont(small)
+        self.console = Console(small, LINES)
         self.addTab(self.traces, "Trace")
         self.addTab(self.console, "Console")
         self.waves = waves
@@ -122,9 +119,9 @@ class MessageView(QTabWidget):
         self._last = None
         self.cleared.emit(self.currentWidget())
 
-    def log(self, text, details=(), error=False):
+    def log(self, text, details=(), error=False, again=False):
         """Add a line with the time to the console, and `details` indented below it."""
-        if (text, details) == self._last:        # a click can select the same thing twice
+        if (text, details) == self._last and not again:      # a click can select the same thing twice
             return
         self._last = text, details
         self._append(Entry(datetime.now(), text, list(details), error))
@@ -134,13 +131,13 @@ class MessageView(QTabWidget):
         entries = [*entries, *(e for e in self.entries if e.time >= since)]
         self._empty()
         self._last = None
-        self.console.setUpdatesEnabled(False)
+        self.console.log.setUpdatesEnabled(False)
         for entry in entries:
             self._append(entry)
-        self.console.setUpdatesEnabled(True)
+        self.console.log.setUpdatesEnabled(True)
 
     def _empty(self):
-        self.console.clear()
+        self.console.log.clear()
         self.entries.clear()
         self._day, self._lines = date.today(), 0
 
@@ -157,11 +154,11 @@ class MessageView(QTabWidget):
             return html.escape(s).replace(" ", "&nbsp;")
         if entry.time.date() != self._day:       # the times have no date
             self._day = entry.time.date()
-            self.console.appendHtml(f'<span style="color:{dim}">{self._day}</span>')
-        self.console.appendHtml(f'<span style="color:{dim}">{entry.time:%H:%M:%S}</span>&nbsp; '
+            self.console.log.appendHtml(f'<span style="color:{dim}">{self._day}</span>')
+        self.console.log.appendHtml(f'<span style="color:{dim}">{entry.time:%H:%M:%S}</span>&nbsp; '
                                 f"<span{color}>{shown(first)}</span>")
         for line in rest:
-            self.console.appendHtml(f"<span{color}>{'&nbsp;' * 10}{shown(line)}</span>")
+            self.console.log.appendHtml(f"<span{color}>{'&nbsp;' * 10}{shown(line)}</span>")
 
     def recolor(self, swap):
         """Give the lines in the console new colours; `swap` is from theme.change()."""

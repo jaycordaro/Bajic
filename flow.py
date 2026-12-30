@@ -37,6 +37,7 @@ class Input:
     changed: int = -1        # when it got that value
     unknown: bool = False    # has an X or Z
     step: object = None      # Step, if followed
+    index: bool = False      # an index, not a condition
 
 
 @dataclass(eq=False)
@@ -57,6 +58,8 @@ class Step:
     note: str = ""           # what to be careful about
     followed: bool = False
     again: int = 0           # how many steps in a row before it were the same signal
+    certainty: str = ""      # active.Answer.certainty
+    lacking: list = field(default_factory=list)  # signals that were needed but not recorded
 
 
 def _whole(symbol, bits):
@@ -67,7 +70,7 @@ def _whole(symbol, bits):
 
 
 class Flow:
-    def __init__(self, finder, symbol, time, unknown=False):
+    def __init__(self, finder, symbol, time, unknown=False, bits=None):
         self.finder, self.unknown = finder, unknown
         self.steps = {}                          # (path, bits, since) -> Step, in the order found
         self._queue = deque()
@@ -76,7 +79,7 @@ class Flow:
             signal = finder.link.signal(symbol)
             time = signal.wave.unknown_near(time) if signal else None
         self.time = time
-        self.root = self._step(symbol, None, time) if time is not None else None
+        self.root = self._step(symbol, bits, time) if time is not None else None
 
     # ---- building
     def _text(self, signal, i, bits):
@@ -100,7 +103,7 @@ class Flow:
         step = self.steps[key] = Step(
             _select_name(symbol, bits), symbol, bits, answer.time, answer.since,
             self._text(signal, signal.wave.prev(i), bits), self._text(signal, i, bits),
-            answer.clocked, answer.hits)
+            answer.clocked, answer.hits, certainty=answer.certainty, lacking=answer.lacking)
         for f in answer.feeds:
             step.inputs.append(self._input(f))
         # The clock edge itself says nothing about the value.
@@ -119,7 +122,8 @@ class Flow:
 
     def _input(self, feed):
         bits = _whole(feed.symbol, feed.bits)
-        found = Input(_select_name(feed.symbol, bits), feed.symbol, bits, feed.time, feed.control, "")
+        found = Input(_select_name(feed.symbol, bits), feed.symbol, bits, feed.time, feed.control, "",
+                      index=feed.index)
         place = self.finder.since(feed.symbol, feed.time, bits)
         if place and (place[0].wave.real or place[0].wave.width == feed.symbol.type.bitstreamWidth):
             signal, i = place
@@ -215,18 +219,25 @@ class Flow:
         last = max(x.changed for x in inputs)
         return [x for x in inputs if x.changed == last]
 
-    def follow(self, step, everything=False):
-        """Find the Steps of a step's inputs; `everything`: of its conditions too."""
+    def follow(self, step, everything=False, most=None):
+        """Find the Steps of a step's inputs; `everything`: of its conditions too. `most`: steps in all.
+
+        False if there was no room for some."""
         for x in [x for x in step.inputs if x.value] if everything else self._next(step):
+            if x.step is None and most and len(self.steps) >= most:
+                return False
             if x.step is None:
                 x.step = self._step(x.symbol, x.bits, x.time)
                 if x.step and x.step.name == step.name and x.step is not step:
                     x.step.again = step.again + 1
         step.followed = True
+        return True
 
-    def grow(self, more=None):
-        """Follow the nearest open steps until there are `more` new ones. Whether any are left."""
-        limit = len(self.steps) + (more or (MAX_ORIGIN if self.unknown else MAX_STEPS))
+    def grow(self, more=None, most=None):
+        """Follow the nearest open steps until there are `more` new ones. Whether any are left.
+
+        `most`: never have more steps than that in all."""
+        limit = most or len(self.steps) + (more or (MAX_ORIGIN if self.unknown else MAX_STEPS))
         later = []
         while self._queue and len(self.steps) < limit:
             step = self._queue.popleft()
@@ -236,11 +247,14 @@ class Flow:
             if step.again >= MAX_SELF and not self.unknown and not more:
                 later.append(step)
                 continue
-            self.follow(step)
+            if not self.follow(step, most=most):
+                later.insert(0, step)
+                break
         self._queue.extend(later)
         if self.unknown and not self._queue:
             self._loops()
-        return any(not s.followed and not s.end and s.old for s in self._queue)
+        return any(not s.followed and not s.end and (s.old or self.unknown or s is self.root)
+                   for s in self._queue)
 
     def _loops(self):
         """An X that only goes round in a circle was there from the start: a register without reset."""

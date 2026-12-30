@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-7 of 30 merged, the first part of 1 in an open pull request, 22 not started. Last checked on 29 December 2026.
+7 of 30 merged, 2 begun (the first part of P26 is merged, P09 is on a branch), 21 not started. Last checked on 29 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -24,7 +24,7 @@ A feature gets four ticks, in this order:
 | [P06](docs/roadmap-spec.md#p06) | RTL structural lint overlays | ✅ | ✅ | ✅ | ✅ | [#13](https://github.com/jaycordaro/Bajic/pull/13) |
 | [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | ✅ | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
 | [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
-| [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | – | – | – | – |  |
+| [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | – | branch `feature/commands` |
 | [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | – | – | – | – | builds on P09 |
 | [P11](docs/roadmap-spec.md#p11) | Native MCP server | – | – | – | – | builds on P10 |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | – | – | – | – | builds on estimates |
@@ -41,7 +41,7 @@ A feature gets four ticks, in this order:
 | [P23](docs/roadmap-spec.md#p23) | Parameter exploration | – | – | – | – | builds on estimates, P12 optional |
 | [P24](docs/roadmap-spec.md#p24) | Formal counterexample integration | – | – | – | – | builds on waves |
 | [P25](docs/roadmap-spec.md#p25) | Automated design documentation | – | – | – | – | builds on P18, P19 optional |
-| [P26](docs/roadmap-spec.md#p26) | Automated CI regression tests | first part | first part | first part | – | [#16](https://github.com/jaycordaro/Bajic/pull/16) |
+| [P26](docs/roadmap-spec.md#p26) | Automated CI regression tests | first part | first part | first part | first part | [#16](https://github.com/jaycordaro/Bajic/pull/16) |
 | [P27](docs/roadmap-spec.md#p27) | Real-world RTL regression corpus | – | – | – | – |  |
 | [P28](docs/roadmap-spec.md#p28) | Performance benchmarks | – | – | – | – |  |
 | [P29](docs/roadmap-spec.md#p29) | Standalone application distribution | – | – | – | – |  |
@@ -68,21 +68,27 @@ After these, the order of the table.
 - [x] Say which tests were skipped and why
 - [x] Show that a broken test fails the check, and that repairing it passes again
 - [x] Open the pull request ([#16](https://github.com/jaycordaro/Bajic/pull/16))
-- [ ] Merge
+- [x] Merge
 
 More systems, and jobs with native Yosys, Verilator or asm2rtl, stay in P26 for later.
 
 ### 3. P09: commands in the terminal and the console
 
-- [ ] The list of commands, with typed parameters, results and errors, without Qt
-- [ ] Exact times, before or at an edge, and the revision of the design and recording
-- [ ] `design info`, `find`, `signal info`, `value`
-- [ ] `trace drivers`, `trace loads`, `trace active`, `trace temporal`
-- [ ] `trace x`: today's trace moves to the nearest unknown sample by itself; only `--nearest` may do that
-- [ ] `--command` and `--format json`, without a window
-- [ ] The input line in the console, with history and completion
-- [ ] `show`, `cursor`, `waves add`
-- [ ] The acceptance checks in P09.4
+- [x] The list of commands, with typed parameters, results and errors, without Qt
+- [x] Exact times, before or at an edge, and the revision of the design and recording
+- [x] `design info`, `find`, `signal info`, `value`
+- [x] `trace drivers`, `trace loads`, `trace active`, `trace temporal`
+- [x] `trace x`: only `--nearest` moves to another time. The specification's `pipe.bad` at 120 ns needs it: it is 0 then
+- [x] `--command` and `--format json`, without a window
+- [x] The acceptance checks in P09.4 for the terminal
+- [x] The input line in the console, with history and completion
+- [x] `show`, `cursor`, `waves add`
+- [x] The acceptance checks in P09.4 for the console
+- [x] Commit
+- [ ] Open the pull request
+- [ ] Merge
+
+Tests on Linux are still to come. Some X traces in a large recording take up to 7 seconds.
 
 ### 4. P10: local socket
 
@@ -98,7 +104,7 @@ The recommended defaults from the specification. A tick means that it is confirm
 
 | | Question | Default | Needed for | Decided |
 |---|---|---|---|:---:|
-| D1 | How scripts call Bajic | `--command`, can be repeated | P09 | – |
+| D1 | How scripts call Bajic | `--command`, can be repeated | P09 | ✅ |
 | D2 | What a connected program may change | nothing; navigation after a local grant | P10 | – |
 | D3 | How programs find the session | a protected connection file and a random port | P10 | – |
 | D4 | How much of the design a model may get | facts, relative paths and lines; no source, recordings or logs | P11 | – |
