@@ -16,7 +16,8 @@ _ALL = "One path for each signal that paths end at, the worst of its bits. Some 
 _CELLS = "Click a path to see its gates and the code at its end. To rank by delay, choose a cell library with timing."
 _CELLS_TIMED = "Click a path to see its gates and the code at its end."
 _DELAY = "Combinational delay from the library's tables, without wires, clock-to-output, setup and stronger cells: for " \
-         "comparing paths, not a clock speed."
+         "comparing paths, not a clock speed. Usually higher than after real synthesis, which uses stronger cells and " \
+         "faster adders."
 _DATA = Qt.ItemDataRole.UserRole
 
 

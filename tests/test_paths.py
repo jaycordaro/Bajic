@@ -234,6 +234,7 @@ def test_the_tab(window, library):
     numbered = [r for r in rows if r.text(0)]
     assert rows[:len(numbered)] == numbered and all("incomplete" in r.text(5) for r in rows[len(numbered):])
     assert len(numbered) < len(rows) and rows[-1].text(1).startswith("more than ")       # NOR2 has no delays here
+    assert "Usually higher than after real synthesis" in view.about.text()
     before = [r.text(1) for r in rows]
     view.load.setValue(9)
     assert [view.list.topLevelItem(i).text(1) for i in range(len(before))] != before

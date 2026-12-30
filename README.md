@@ -201,7 +201,7 @@ take longer than many fast ones.
 - “Beyond the table” means that a load or slew is larger than the library's tables, so that the delay is a guess.
 - Not included: wires, clock-to-output and setup of registers, what a register needs to drive its loads, stronger
   cells, and whether a path can ever be used. So this compares paths. It is not a clock speed, and does not replace
-  timing analysis.
+  timing analysis. The delay is usually higher than after real synthesis, which uses stronger cells and faster adders.
 - Paths through a loop of gates are not listed.
 
 ## Waves
