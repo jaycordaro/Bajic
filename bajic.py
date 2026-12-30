@@ -1706,6 +1706,7 @@ def main():
         window.open(args.paths)
     if args.waves and not saved:
         window.open_waves(args.waves)
+    window.remote.name = args.name or ""
     if args.listen is not None:
         if why := window.remote.start(args.listen, args.edit):
             print(f"bajic: {why}", file=sys.stderr, flush=True)

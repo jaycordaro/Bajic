@@ -6,19 +6,48 @@ Bajić is a browser and debugging environment for SystemVerilog.  It is named in
 [Isidor Bajić](https://en.wikipedia.org/wiki/Isidor_Baji%C4%87), in the tradition of naming RTL debugging tools after late Romantic Era composers.
 Besides RTL browsing and viewing the modules as block diagrams, tracing of drivers and loads,
 it offers schematic view (when yosys is installed) as well as gate estimates and area, 
-waveform viewing of .vcd or .fst files, and other functions.  With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, FSMs can be viewed as ASM graphs.
+waveform viewing of .vcd or .fst files, and other functions.  
+With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, FSMs can be viewed as ASM graphs.
+Other programs can connect to Bajic using either a socket or an MCP server.  
+One usecase for connecting other programs is assist in understanding or debugging complex designs with an LLM.
 
-To install: 
+## Contents
+
+- [Usage](#usage)
+- [Hierarchy and search](#hierarchy-and-search)
+- [Trace drivers and loads](#trace-drivers-and-loads)
+- [Trace list and console](#trace-list-and-console)
+- [From the source to the diagram](#from-the-source-to-the-diagram)
+- [Schematics](#schematics)
+- [Estimates](#estimates)
+- [Waves](#waves)
+  - [Active driver](#active-driver)
+  - [Trace back through time](#trace-back-through-time)
+  - [Where an X comes from](#where-an-x-comes-from)
+- [Clock domains](#clock-domains)
+- [Lint](#lint)
+- [Activity](#activity)
+- [Debug sessions](#debug-sessions)
+- [Commands in the terminal](#commands-in-the-terminal)
+- [Commands in the console](#commands-in-the-console)
+- [Let other programs connect](#let-other-programs-connect)
+  - [Connect a language model](#connect-a-language-model)
+- [View as ASM + datapath](#view-as-asm--datapath)
+- [Limits](#limits)
+- [Code](#code)
+- [License](#license)
+
 ```bash 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
-    
 
 If you want to use the schematic view and gate and area estimates feature, install yosys if you
 have not already:
 ```bash 
 .venv/bin/pip install yowasp-yosys
 ```
+
+If you want to use asm2rtl pull the asm2rtl repo and install it if you have not already
 
 After installation
 ```bash
@@ -66,10 +95,11 @@ have somewhere to go.
 
 ## Hierarchy and search
 
-The tree follows the diagram. Click an instance to open it; one without submodules is selected in the
-diagram of its parent. Cmd+B hides the panel.
+The tree is shown on the left pane and follows the diagram in the center or right pane. 
+Click an instance to open it in the diagram; one without submodules is selected in the
+diagram of its parent. Cmd+B toggles visibility of the tree panel.
 
-Cmd+P goes to the search box. Return opens the first result, the arrow keys reach the others.
+Cmd+P goes to the search box which is in the same pane above the hierarchy.  You can also just mouse over the search box and click to begin a search.  Return opens the first result, the up and down arrow keys navigate the search results.
 
 - Type part of a name, in any case: `valid`. `*` and `?` are wildcards.
 - With a dot it is part of a path: `u_tx.sh` finds `sh` in `u_tx`, `u_cpu.` lists what is in `u_cpu`.
@@ -81,9 +111,11 @@ Cmd+P goes to the search box. Return opens the first result, the arrow keys reac
 ## Trace drivers and loads
 
 A trace follows the signal through ports, up and down the hierarchy, to the code that assigns it
-(drivers) or reads it (loads). The places are listed in the Trace tab at the bottom. Click one to see
-its line, with the signal highlighted in the diagram it belongs to. A single result opens at once; Back
-returns. Earlier traces stay in the list; click the signal itself for its declaration.
+(drivers) or reads it (loads). The places are listed in the Trace tab at the bottom.  To start a trace, 
+right click either on a signal or pin in the diagram and select `trace drivers of <signal>` or `trace loads of <signal>`.
+You can also right click on logic in the RTL viewer pane on the right and select to trace the driver or signal from there.
+
+In the trace tab on the bottom, the traced object, with the signal highlighted in the diagram it belongs to is shown . A single result opens at once; Back returns. Earlier traces stay in the list; click the signal itself for its declaration.
 
 - Tracing a pin follows only the bits connected to it: a pin on `sync[4]` leads to the driver of bit 4.
   Tracing a wire covers the whole signal.
@@ -501,16 +533,61 @@ print(ask("wave.value", signal="pipe.q", at="60ns"))
 if the design or the recording has changed since. Keep the connection open until the answer is there: closing it stops the
 work. There can be four programs at a time, and an answer may take 30 seconds.
 
+### Connect a language model
+
+Both ways need an open window. Give its session a name, so that it can always be found:
+```bash
+.venv/bin/python bajic.py tests/data/mix.sv --waves tests/data/mix.vcd --listen-local --name mix
+```
+Add `--edit` to let the model read the source again or open another recording.
+
+**With MCP** (recommended): the model gets 15 tools and their descriptions from `bajic_mcp.py`, an
+[MCP](https://modelcontextprotocol.io) server. Install one more package:
+```bash
+.venv/bin/pip install -r requirements-mcp.txt
+```
+Then tell your program about the server once, with the full paths on your computer.
+
+Claude Code:
+```bash
+claude mcp add bajic -- /path/to/Bajic/.venv/bin/python /path/to/Bajic/bajic_mcp.py --name mix
+```
+Codex and the ChatGPT desktop app, which share their settings:
+```bash
+codex mcp add bajic -- /path/to/Bajic/.venv/bin/python /path/to/Bajic/bajic_mcp.py --name mix
+```
+Start a new chat and ask, for example, “which signals are in mix, and what drives mix.q?”
+
+**Straight to the socket:** for your own scripts, or a model that can run programs on your computer. It needs no
+package. Use the Python example above with the file of the session, `~/.bajic/mix.json`, or tell the model:
+
+> Bajic is open on this computer. Connect as “Let other programs connect” in README.md describes, with the file
+> `~/.bajic/mix.json`. Do not print the key. Call `command.list` first, then tell me what drives `mix.q`.
+
+A model that runs only in a web browser cannot reach your computer in either way.
+
+With MCP:
+
+- **What it can do:** ask and trace, and move what the window shows. With `--edit` it can also read the source again after
+  a change, and open another recording. It cannot save, remove waves or write to the source.
+- **What it gets:** names, values, connections, and files with their lines, but no source text. The model may run on another
+  company's computers.
+- **Which window:** only the one with that name. If it is not open, the model is told so. If you open it again, it is found
+  again, with a new key. Two windows cannot have the same name. For a session without a name there is
+  `--connection FILE` instead of `--name`.
+
+Names are for macOS and Linux only.
+
 ## View as ASM + datapath
 
-The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
+The View as ASM + datapath option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
 `ASM2RTL` environment variable points to the asm2rtl location. asm2rtl runs in its own `.venv` if it has one.
 
 The module opens as a new chart in asm2rtl. asm2rtl can draw datapath operations in the different states as register transfers in the
 chart's boxes; what does not depend on the state is under Other logic. Currently, asm2rtl does not fill its Data
 plane tab from RTL.
 
-- The module needs a state machine that asm2rtl can read. If it has none, you get asm2rtl's reason.
+- The module needs a state machine that asm2rtl can read. If it has none, it will report asm2rtl's reason.
 - Ports must be plain vectors: no enums, structs or interfaces.
 - The chart's parameters have the values of the instance you clicked, and `-D` and `-I` apply. Macros
   that are only defined in another source file, without an include, are not found.
@@ -534,6 +611,7 @@ plane tab from RTL.
 - `bajic.py` is the window, and `cli.py` the arguments and the commands without a window
 - `commands.py` has the commands with their parameters and errors, `queries.py` does what they say, and
   `command_text.py` writes the results for people; `command_line.py` is the console with its input line
+- `bajic_mcp.py` gives a language model tools that ask the window through `remote.py`
 - `remote.py` lets other programs connect: the socket, the key and its file; `remote_view.py` runs what they ask for
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
