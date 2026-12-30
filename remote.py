@@ -180,6 +180,7 @@ class Server:
         `report`: with a name and sys.exc_info(). All of them are called in other threads."""
         self.answer, self.welcome, self.report, self._changed = answer, welcome, report, changed
         self._key = secrets.token_urlsafe(32)
+        self.instance = secrets.token_hex(4)     # tells this one from another with the same name
         self.closed, self._clients, self._lock, self._count = False, [], threading.Lock(), 0
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
@@ -273,10 +274,17 @@ def _own(path, mode, kind):
     return kind(s.st_mode) and s.st_uid == os.getuid() and stat.S_IMODE(s.st_mode) == mode
 
 
-def write_file(server, edit):
+NAME = re.compile(r"[A-Za-z][\w.-]{0,39}", re.A)
+
+
+def write_file(server, edit, name=""):
     """A file that only this user can read, from which programs learn the port and the key. Its path, or None
-    where that cannot be promised, as on Windows. OSError if it is not safe."""
+    where that cannot be promised, as on Windows. OSError if it is not safe.
+
+    With a `name`, the file is always called that, so that a program needs to be told only once."""
     if os.name != "posix":
+        if name:
+            raise OSError("a session can only have a name where others cannot read its key")
         return None
     place = folder()
     place.mkdir(mode=0o700, exist_ok=True)
@@ -285,8 +293,12 @@ def write_file(server, edit):
     if not _own(place, 0o700, stat.S_ISDIR):
         raise OSError(f"{place} is not a folder that only you can use")
     _tidy(place)
-    path = place / f"{os.getpid()}-{secrets.token_hex(4)}.json"
-    text = json.dumps({**details(server), "pid": os.getpid(), "edit": edit}) + "\n"
+    path = place / f"{name or f'{os.getpid()}-{server.instance}'}.json"
+    if os.path.lexists(path):
+        if _answers(path):
+            raise OSError(f"another window has the name {name}")
+        os.remove(path)                          # its Bajic was killed
+    text = json.dumps({**details(server), "name": name, "pid": os.getpid(), "edit": edit}) + "\n"
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600), "w") as f:
         os.fchmod(f.fileno(), 0o600)
         f.write(text)
@@ -298,7 +310,36 @@ def write_file(server, edit):
 
 def details(server):
     """What a program needs to connect."""
-    return {"host": HOST, "port": server.port, "key": server.key, "api": SCHEMA}
+    return {"host": HOST, "port": server.port, "key": server.key, "instance": server.instance, "api": SCHEMA}
+
+
+def read_file(path):
+    """The same, from the file. OSError if there is none, ValueError if it cannot be trusted."""
+    if os.name == "posix":
+        s = os.lstat(path)
+        if not stat.S_ISREG(s.st_mode) or s.st_uid != os.getuid() or stat.S_IMODE(s.st_mode) & 0o077:
+            raise ValueError(f"{path} is not a file that only you can use")
+    with open(path, encoding="utf-8") as f:
+        found = json.loads(f.read(1 << 16))
+    if not isinstance(found, dict) or found.get("host") != HOST or type(found.get("port")) is not int \
+            or not 0 < found["port"] < 65536 or not all(isinstance(found.get(k), str) for k in ("key", "instance")):
+        raise ValueError(f"{path} does not say how to connect")
+    return found
+
+
+def _answers(path):
+    """Whether a Bajic is still there for a file with the key."""
+    try:
+        there = read_file(path)
+        with socket.create_connection((HOST, there["port"]), timeout=2) as s, s.makefile("rwb") as f:
+            f.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "session.authenticate",
+                                "params": {"key": there["key"], "client": "another window"}}).encode() + b"\n")
+            f.flush()
+            answer = json.loads(f.readline(SIZE))
+        busy = answer.get("error", {}).get("data", {}).get("code") == "BUSY"
+        return busy or answer.get("result", {}).get("instance") == there["instance"]
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def _tidy(place):

@@ -6,19 +6,48 @@ Bajić is a browser and debugging environment for SystemVerilog.  It is named in
 [Isidor Bajić](https://en.wikipedia.org/wiki/Isidor_Baji%C4%87), in the tradition of naming RTL debugging tools after late Romantic Era composers.
 Besides RTL browsing and viewing the modules as block diagrams, tracing of drivers and loads,
 it offers schematic view (when yosys is installed) as well as gate estimates and area, 
-waveform viewing of .vcd or .fst files, and other functions.  With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, FSMs can be viewed as ASM graphs.
+waveform viewing of .vcd or .fst files, and other functions.  
+With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, FSMs can be viewed as ASM graphs.
+Other programs can connect to Bajic using either a socket or an MCP server.  
+One usecase for connecting other programs is assist in understanding or debugging complex designs with an LLM.
 
-To install: 
+## Contents
+
+- [Usage](#usage)
+- [Hierarchy and search](#hierarchy-and-search)
+- [Trace drivers and loads](#trace-drivers-and-loads)
+- [Trace list and console](#trace-list-and-console)
+- [From the source to the diagram](#from-the-source-to-the-diagram)
+- [Schematics](#schematics)
+- [Estimates](#estimates)
+- [Waves](#waves)
+  - [Active driver](#active-driver)
+  - [Trace back through time](#trace-back-through-time)
+  - [Where an X comes from](#where-an-x-comes-from)
+- [Clock domains](#clock-domains)
+- [Lint](#lint)
+- [Activity](#activity)
+- [Debug sessions](#debug-sessions)
+- [Commands in the terminal](#commands-in-the-terminal)
+- [Commands in the console](#commands-in-the-console)
+- [Let other programs connect](#let-other-programs-connect)
+  - [Connect a language model](#connect-a-language-model)
+- [View as ASM + datapath](#view-as-asm--datapath)
+- [Limits](#limits)
+- [Code](#code)
+- [License](#license)
+
 ```bash 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
-    
 
 If you want to use the schematic view and gate and area estimates feature, install yosys if you
 have not already:
 ```bash 
 .venv/bin/pip install yowasp-yosys
 ```
+
+If you want to use asm2rtl pull the asm2rtl repo and install it if you have not already
 
 After installation
 ```bash
@@ -68,10 +97,11 @@ have somewhere to go.
 
 ## Hierarchy and search
 
-The tree follows the diagram. Click an instance to open it; one without submodules is selected in the
-diagram of its parent. Cmd+B hides the panel.
+The tree is shown on the left pane and follows the diagram in the center or right pane. 
+Click an instance to open it in the diagram; one without submodules is selected in the
+diagram of its parent. Cmd+B toggles visibility of the tree panel.
 
-Cmd+P goes to the search box. Return opens the first result, the arrow keys reach the others.
+Cmd+P goes to the search box which is in the same pane above the hierarchy.  You can also just mouse over the search box and click to begin a search.  Return opens the first result, the up and down arrow keys navigate the search results.
 
 - Type part of a name, in any case: `valid`. `*` and `?` are wildcards.
 - With a dot it is part of a path: `u_tx.sh` finds `sh` in `u_tx`, `u_cpu.` lists what is in `u_cpu`.
@@ -83,9 +113,11 @@ Cmd+P goes to the search box. Return opens the first result, the arrow keys reac
 ## Trace drivers and loads
 
 A trace follows the signal through ports, up and down the hierarchy, to the code that assigns it
-(drivers) or reads it (loads). The places are listed in the Trace tab at the bottom. Click one to see
-its line, with the signal highlighted in the diagram it belongs to. A single result opens at once; Back
-returns. Earlier traces stay in the list; click the signal itself for its declaration.
+(drivers) or reads it (loads). The places are listed in the Trace tab at the bottom.  To start a trace, 
+right click either on a signal or pin in the diagram and select `trace drivers of <signal>` or `trace loads of <signal>`.
+You can also right click on logic in the RTL viewer pane on the right and select to trace the driver or signal from there.
+
+In the trace tab on the bottom, the traced object, with the signal highlighted in the diagram it belongs to is shown . A single result opens at once; Back returns. Earlier traces stay in the list; click the signal itself for its declaration.
 
 - Tracing a pin follows only the bits connected to it: a pin on `sync[4]` leads to the driver of bit 4.
   Tracing a wire covers the whole signal.
@@ -569,14 +601,14 @@ This works without asm2rtl. Use asm2rtl, below, to edit a chart.
 
 ## View as ASM + datapath
 
-The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
+The View as ASM + datapath option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
 `ASM2RTL` environment variable points to the asm2rtl location. asm2rtl runs in its own `.venv` if it has one.
 
 The module opens as a new chart in asm2rtl. asm2rtl can draw datapath operations in the different states as register transfers in the
 chart's boxes; what does not depend on the state is under Other logic. Currently, asm2rtl does not fill its Data
 plane tab from RTL.
 
-- The module needs a state machine that asm2rtl can read. If it has none, you get asm2rtl's reason.
+- The module needs a state machine that asm2rtl can read. If it has none, it will report asm2rtl's reason.
 - Ports must be plain vectors: no enums, structs or interfaces.
 - The chart's parameters have the values of the instance you clicked, and `-D` and `-I` apply. Macros
   that are only defined in another source file, without an include, are not found.
@@ -600,6 +632,7 @@ plane tab from RTL.
 - `bajic.py` is the window, and `cli.py` the arguments and the commands without a window
 - `commands.py` has the commands with their parameters and errors, `queries.py` does what they say, and
   `command_text.py` writes the results for people; `command_line.py` is the console with its input line
+- `bajic_mcp.py` gives a language model tools that ask the window through `remote.py`
 - `remote.py` lets other programs connect: the socket, the key and its file; `remote_view.py` runs what they ask for
 - `fsm.py` reads state machines from the code and follows them in a recording, and `state_view.py` is their tab;
   `asm_chart.py` makes an ASM chart of them, and `asm_view.py` draws it

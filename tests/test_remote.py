@@ -137,7 +137,8 @@ def test_the_key_is_needed(window):
         assert p.fails(method, **params) == (-32001, "NOT_AUTHENTICATED")
         assert p.read() is None                          # closed
     assert window.remote.server.clients == [] and window.waves.cursor != 45
-    assert Program(window).hello == {"api": "bajic.v1", "access": "view", "client": "tester"}
+    assert Program(window).hello == {"api": "bajic.v1", "access": "view", "client": "tester",
+                                     "instance": window.remote.server.instance}
 
 
 def test_no_key_in_time(window, monkeypatch):
@@ -163,7 +164,8 @@ def test_the_file_with_the_key(window, home):
     assert stat.S_IMODE(file.parent.stat().st_mode) == 0o700
     d = json.loads(file.read_text())
     assert d == {"host": "127.0.0.1", "port": window.remote.server.port, "key": window.remote.server.key,
-                 "api": "bajic.v1", "pid": os.getpid(), "edit": False}
+                 "instance": window.remote.server.instance, "api": "bajic.v1", "name": "", "pid": os.getpid(),
+                 "edit": False}
     assert len(d["key"]) >= 43                           # 256 bits
     window.remote.stop()
     assert not file.exists()
@@ -186,6 +188,41 @@ def test_files_of_a_killed_bajic_are_removed(window, home):
     other.write_text("{}")
     window.remote.start()
     assert not old.exists() and other.exists() and window.remote.file.exists()
+
+
+def test_a_named_session(window, home):
+    window.remote.name = "pipe"
+    assert window.remote.start() == "" and window.remote.file == home / "keys" / "pipe.json"
+    first = remote.read_file(window.remote.file)
+    assert window.remote.button.text().startswith("● pipe: 0 connected")
+    assert window.remote.start() == "" and remote.read_file(window.remote.file)["key"] != first["key"]
+    other = bajic.Window()
+    other.remote.name = "pipe"
+    assert "another window has the name pipe" in other.remote.start() and other.remote.server is None
+    assert remote.read_file(window.remote.file)["port"] == window.remote.server.port   # still its own
+    there = [Program(window) for _ in range(4)]          # no room to ask
+    assert "another window" in other.remote.start()
+    [p.sock.close() for p in there]
+    left = window.remote.file.read_text()
+    window.remote.stop()
+    assert not (home / "keys" / "pipe.json").exists()
+    (home / "keys" / "pipe.json").write_text(left)       # as if it had been killed
+    (home / "keys" / "pipe.json").chmod(0o600)
+    assert other.remote.start() == "" and remote.read_file(other.remote.file)["instance"] == other.remote.server.instance
+    other.close()
+
+
+def test_a_file_that_is_not_safe(window):
+    file = window.remote.file
+    file.chmod(0o644)
+    with pytest.raises(ValueError, match="only you"):
+        remote.read_file(file)
+    file.chmod(0o600)
+    good = json.loads(file.read_text())
+    for change in ({"host": "192.0.2.1"}, {"port": "5"}, {"port": 0}, {"key": None}):
+        file.write_text(json.dumps({**good, **change}))
+        with pytest.raises(ValueError, match="how to connect"):
+            remote.read_file(file)
 
 
 def test_the_key_is_not_written_down(window, home, capfd):
@@ -497,7 +534,8 @@ def test_arguments(capsys):
     assert (a.listen, a.edit, a.paths) == (0, False, ["rtl"])
     assert cli.arguments(["rtl", "--listen-local", "5555", "--edit"]).listen == 5555
     assert cli.arguments(["rtl", "--listen-local=5555"]).listen == 5555 and cli.arguments(["rtl"]).listen is None
-    for bad in (["--edit"], ["--listen-local", "70000"], ["--listen-local", "--command", "help"]):
+    assert cli.arguments(["rtl", "--listen-local", "--name", "pipe"]).name == "pipe"
+    for bad in (["--name", "a"], ["--listen-local", "--name", "../a"], ["--listen-local", "--name", "5-a"], ["--edit"], ["--listen-local", "70000"], ["--listen-local", "--command", "help"]):
         with pytest.raises(SystemExit):
             cli.arguments(bad)
 
