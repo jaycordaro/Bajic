@@ -20,6 +20,7 @@ One usecase for connecting other programs is assist in understanding or debuggin
 - [From the source to the diagram](#from-the-source-to-the-diagram)
 - [Schematics](#schematics)
 - [Estimates](#estimates)
+  - [Longest paths](#longest-paths)
 - [Waves](#waves)
   - [Active driver](#active-driver)
   - [Trace back through time](#trace-back-through-time)
@@ -32,6 +33,8 @@ One usecase for connecting other programs is assist in understanding or debuggin
 - [Commands in the console](#commands-in-the-console)
 - [Let other programs connect](#let-other-programs-connect)
   - [Connect a language model](#connect-a-language-model)
+- [State machines](#state-machines)
+  - [ASM chart](#asm-chart)
 - [View as ASM + datapath](#view-as-asm--datapath)
 - [Limits](#limits)
 - [Code](#code)
@@ -83,6 +86,8 @@ have somewhere to go.
 - "Activity" shows which parts of the design change in a recording, and which never do. See below.
 - Open the FST or VCD file of a simulation with "Waves" to see signals over time, and their values beside the
   wires and the code. See below.
+- Right-click a box and choose "Show state machines" to see its states and transitions, as a
+  state graph or an ASM chart. See below.
 - With [asm2rtl](https://github.com/jaycordaro/asm2rtl) installed, right-click a box and choose
   "View as ASM + datapath" to open its state machine as a chart. See below.
 - Cmd+S saves where you are as a debug session, to go on another day. See below.
@@ -600,6 +605,48 @@ With MCP:
 
 Names are for macOS and Linux only.
 
+## State machines
+
+“Show state machines” in the menu of a box, or of a module in the hierarchy, opens the States tab. It draws the states and
+lists the transitions with their conditions. If a module has several state machines, choose one at the top right. A double
+border marks the state after reset.
+
+Click an arrow or a line in the list for the assignment in the source. Open a line to see its conditions one by one, and
+click one for its place in the source.
+
+With a recording, the tab follows the cursor of the waves. It marks the state, the last change that led to it, and the
+condition that was true at the clock edge. The text at the bottom says the same in words, also for the last clock edge at
+which the state stayed. In the list, ✓, ✗ and ? show how each condition went.
+
+- If a signal of a condition was not recorded, the change is shown dashed, with the reason why it is uncertain.
+- A value that is not a state is shown as such. “Other codes” is what the code does with these values.
+- “No change in lines 40 to 52” stands for code further down that could have replaced the assignment, but did not.
+- “Any state” is a transition that does not depend on the state, such as a reset.
+- An arrow to a name such as `return_state` goes to the state that this signal holds.
+
+Bajic looks for one register that is set in one clocked block, with the next state in the same block or in combinational
+code. It has to have an enum type, a `case` about it, or a name such as `state`. A register that looks like a state machine but
+cannot be read is listed with the reason and the line. State machines in a struct, in several registers or in a
+netlist are not found.
+
+### ASM chart
+
+“FSM” and “ASM” at the top right choose the drawing. The ASM chart shows what the machine does in each state: a box with
+its outputs and register transfers, diamonds for the decisions, and rounded boxes for what depends on them. Each way ends
+at the next state, → for an assignment and ↻ if the state stays because nothing is assigned.
+
+Click a line in a box, or a diamond, for its place in the source. Double-click a next state to go to its chart. With a
+recording, the chart marks the way that was taken at the last clock edge.
+
+- The chart has all code of the module that depends on the state, also from other blocks. All of it runs at the same time, so
+  the order of independent decisions has no meaning.
+- What is the same in every state, such as default values, is in one box at the top. Code there that has conditions is only
+  named: click it to see it.
+- An `assign` that gives 0 in a state is left out there.
+- Reset is not drawn as a decision; “reset” marks the state that it leads to.
+
+This works without asm2rtl. Use asm2rtl, below, to edit a chart.
+
 ## View as ASM + datapath
 
 The View as ASM + datapath option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -635,6 +682,8 @@ plane tab from RTL.
   `command_text.py` writes the results for people; `command_line.py` is the console with its input line
 - `bajic_mcp.py` gives a language model tools that ask the window through `remote.py`
 - `remote.py` lets other programs connect: the socket, the key and its file; `remote_view.py` runs what they ask for
+- `fsm.py` reads state machines from the code and follows them in a recording, and `state_view.py` is their tab;
+  `asm_chart.py` makes an ASM chart of them, and `asm_view.py` draws it
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates, and `estimate_view.py` is their panel

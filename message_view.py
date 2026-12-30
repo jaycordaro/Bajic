@@ -1,5 +1,6 @@
 """The panel at the bottom: the traces made so far, a log of everything that was done, the waves,
-the flow of a value through time, the clocks, how much signals change, and mistakes in the structure."""
+the flow of a value through time, the clocks, how much signals change, mistakes in the structure, the longest paths,
+and the state machines."""
 import html
 import re
 from collections import deque
@@ -74,7 +75,7 @@ class MessageView(QTabWidget):
     cleared = pyqtSignal(object)              # the tab that was emptied
     moved = pyqtSignal(object, bool)          # a tab, whether it is in its own window now
 
-    def __init__(self, font, colors, waves, flow, clocks, activity, lint, paths):
+    def __init__(self, font, colors, waves, flow, clocks, activity, lint, paths, states):
         super().__init__()
         self.colors, self._last = colors, None
         self.entries = deque()                   # what the console shows
@@ -101,6 +102,8 @@ class MessageView(QTabWidget):
         self.addTab(lint, "Lint")
         self.paths = paths
         self.addTab(paths, "Paths")
+        self.states = states
+        self.addTab(states, "States")
         self.setCurrentWidget(self.console)
         corner = QWidget()
         row = QHBoxLayout(corner)
