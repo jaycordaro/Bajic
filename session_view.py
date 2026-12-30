@@ -8,9 +8,9 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QByteArray
-from PyQt6.QtGui import QAction, QKeySequence
-from PyQt6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
+from PySide6.QtCore import QByteArray
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
                              QWidget)
 
 import session

@@ -7,9 +7,9 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor, QTextFormat
-from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QTabWidget, QToolButton,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor, QTextFormat
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMainWindow, QTabWidget, QToolButton,
                              QWidget)
 
 from command_line import Console
@@ -33,7 +33,7 @@ class Entry:
 
 class Status(QLabel):
     """The label in the status bar. What it says is passed on, without formatting."""
-    said = pyqtSignal(str)
+    said = Signal(str)
 
     def setText(self, text):
         super().setText(text)
@@ -57,7 +57,7 @@ def _parts(block):
 
 class _Window(QMainWindow):
     """Holds a tab that was taken out of the panel."""
-    closing = pyqtSignal()
+    closing = Signal()
 
     def __init__(self, title, actions):
         super().__init__()
@@ -72,8 +72,8 @@ class _Window(QMainWindow):
 
 
 class MessageView(QTabWidget):
-    cleared = pyqtSignal(object)              # the tab that was emptied
-    moved = pyqtSignal(object, bool)          # a tab, whether it is in its own window now
+    cleared = Signal(object)              # the tab that was emptied
+    moved = Signal(object, bool)          # a tab, whether it is in its own window now
 
     def __init__(self, font, colors, waves, flow, clocks, activity, lint, paths, states):
         super().__init__()

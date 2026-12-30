@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import Qt
+from PySide6.QtCore import Qt
 
 import bajic
 import model

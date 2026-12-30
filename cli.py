@@ -73,7 +73,7 @@ def leave(code):
 
 
 def run_commands(argv=None):
-    """If there are commands, run them and leave. Needs no display, and not even PyQt."""
+    """If there are commands, run them and leave. Needs no display, and not even Qt."""
     args = arguments(argv)
     if args.commands:
         leave(_run(args))

@@ -3,9 +3,9 @@ import html
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, Qt, pyqtSignal
-from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import QApplication, QHeaderView, QTreeWidget, QTreeWidgetItem
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QApplication, QHeaderView, QTreeWidget, QTreeWidgetItem
 
 KEPT = 200                                    # traces
 _HIT, _GONE, _TRACE = (Qt.ItemDataRole.UserRole + i for i in range(3))   # _GONE: a Hit no longer in the source
@@ -48,7 +48,7 @@ def closest(lines, text, line):
 
 
 class TraceView(QTreeWidget):
-    chosen = pyqtSignal(object)               # Hit
+    chosen = Signal(object)               # Hit
 
     def __init__(self, font, colors):
         super().__init__(uniformRowHeights=True)

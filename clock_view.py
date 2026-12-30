@@ -1,9 +1,9 @@
 """The tab with the clocks of the design, and the signals that go from one to another."""
 import html
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QIcon, QPixmap
-from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSplitter,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSplitter,
                              QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import theme
@@ -53,9 +53,9 @@ def split(source, target):
 
 
 class ClockView(QWidget):
-    wanted = pyqtSignal()                     # find the clocks
-    chosen = pyqtSignal(object, bool)         # Crossing, whether to show where it comes from
-    clock_chosen = pyqtSignal(object)         # Domain
+    wanted = Signal()                     # find the clocks
+    chosen = Signal(object, bool)         # Crossing, whether to show where it comes from
+    clock_chosen = Signal(object)         # Domain
 
     def __init__(self, colors):
         super().__init__()

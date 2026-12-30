@@ -19,7 +19,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, QTemporaryDir, pyqtSignal
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTemporaryDir, Signal
 
 from model import K, Module, _children
 
@@ -246,8 +246,8 @@ def _reason(design, output, locate):
 
 
 class Compiler(QObject):
-    done = pyqtSignal(object, object, str)
-    failed = pyqtSignal(object, str)
+    done = Signal(object, object, str)
+    failed = Signal(object, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)

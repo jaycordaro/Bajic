@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QFont, QFontMetricsF, QPainter, QPen, QPolygonF
-from PyQt6.QtWidgets import (QAbstractScrollArea, QCheckBox, QHBoxLayout, QLabel, QMenu, QPushButton,
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import (QAbstractScrollArea, QCheckBox, QHBoxLayout, QLabel, QMenu, QPushButton,
                              QToolButton, QVBoxLayout, QWidget)
 
 import waves
@@ -35,11 +35,11 @@ class Row:
 
 
 class WaveCanvas(QAbstractScrollArea):
-    cursor_moved = pyqtSignal()               # or another one was selected, placed or removed
-    said = pyqtSignal(str)
-    chosen = pyqtSignal(object)               # Row, double-clicked
-    driver_wanted = pyqtSignal(object)        # Row
-    flow_wanted = pyqtSignal(object, bool)    # Row, and whether to look for the origin of an X
+    cursor_moved = Signal()               # or another one was selected, placed or removed
+    said = Signal(str)
+    chosen = Signal(object)               # Row, double-clicked
+    driver_wanted = Signal(object)        # Row
+    flow_wanted = Signal(object, bool)    # Row, and whether to look for the origin of an X
 
     def __init__(self, colors):
         super().__init__()
@@ -709,12 +709,12 @@ class WaveCanvas(QAbstractScrollArea):
 
 
 class WaveView(QWidget):
-    open_wanted = pyqtSignal()
-    reload_wanted = pyqtSignal()
-    scope_wanted = pyqtSignal()
-    close_wanted = pyqtSignal()
-    window_wanted = pyqtSignal()              # its own window, or back into the panel
-    moved = pyqtSignal()                      # the cursor, or whether values are to be shown
+    open_wanted = Signal()
+    reload_wanted = Signal()
+    scope_wanted = Signal()
+    close_wanted = Signal()
+    window_wanted = Signal()              # its own window, or back into the panel
+    moved = Signal()                      # the cursor, or whether values are to be shown
 
     def __init__(self, colors):
         super().__init__()

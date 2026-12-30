@@ -1,15 +1,15 @@
 """The console: the log, and below it the line that commands are typed in."""
 import os
 
-from PyQt6.QtCore import QEvent, QStringListModel, Qt, pyqtSignal
-from PyQt6.QtWidgets import QCompleter, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QStringListModel, Qt, Signal
+from PySide6.QtWidgets import QCompleter, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
 KEPT = 500                                    # lines that Up brings back; they are not saved
 
 
 class CommandLine(QLineEdit):
     """Enter sends the line, Up and Down go through the earlier ones, and Tab completes a word."""
-    entered = pyqtSignal(str)
+    entered = Signal(str)
 
     def __init__(self):
         super().__init__(placeholderText="help lists the commands; Tab completes, Up brings back earlier ones")

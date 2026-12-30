@@ -1,10 +1,10 @@
 """The left pane: boxes for modules, wires for the signals between them."""
 import html
 
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen,
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen,
                          QPolygonF)
-from PyQt6.QtWidgets import (QGraphicsItem, QGraphicsScene, QGraphicsTextItem, QGraphicsView, QLabel,
+from PySide6.QtWidgets import (QGraphicsItem, QGraphicsScene, QGraphicsTextItem, QGraphicsView, QLabel,
                              QMenu)
 
 import gates
@@ -321,17 +321,17 @@ class HintItem(QGraphicsItem):
 
 
 class Diagram(QGraphicsView):
-    box_clicked = pyqtSignal(object)          # Box
-    source_wanted = pyqtSignal(object)        # Box, from the context menu
-    use_wanted = pyqtSignal(object)           # Box, from the context menu
-    asm_wanted = pyqtSignal(object)           # Box, from the context menu
-    trace_wanted = pyqtSignal(str, object, str)     # name, slang symbols, DRIVERS or LOADS
-    schematic_wanted = pyqtSignal(object)     # Box, from the context menu
-    estimate_wanted = pyqtSignal(object)      # Box, from the context menu
-    states_wanted = pyqtSignal(object)        # Box, from the context menu
-    logic_wanted = pyqtSignal(object)         # Net, from the context menu
-    plain_wanted = pyqtSignal()               # the usual colours again
-    message = pyqtSignal(str)
+    box_clicked = Signal(object)          # Box
+    source_wanted = Signal(object)        # Box, from the context menu
+    use_wanted = Signal(object)           # Box, from the context menu
+    asm_wanted = Signal(object)           # Box, from the context menu
+    trace_wanted = Signal(str, object, str)     # name, slang symbols, DRIVERS or LOADS
+    schematic_wanted = Signal(object)     # Box, from the context menu
+    estimate_wanted = Signal(object)      # Box, from the context menu
+    states_wanted = Signal(object)        # Box, from the context menu
+    logic_wanted = Signal(object)         # Net, from the context menu
+    plain_wanted = Signal()               # the usual colours again
+    message = Signal(str)
 
     def __init__(self, colors):
         super().__init__()

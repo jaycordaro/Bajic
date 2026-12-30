@@ -3,8 +3,8 @@ import time
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QPointF
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QPointF
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 import model
 import netlist

@@ -1,8 +1,8 @@
 """The panel below the source with the estimates for a module."""
 import html
 
-from PyQt6.QtCore import QEvent, Qt, pyqtSignal
-from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMenu, QToolButton, QTreeWidget,
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QMenu, QToolButton, QTreeWidget,
                              QTreeWidgetItem, QVBoxLayout, QWidget)
 
 _ABOUT = ("Gates are NAND, NOR and NOT. Useful to compare modules or versions; depth leaves out wires "
@@ -13,10 +13,10 @@ UTILIZATION = 0.7                             # the part of a placed block that 
 
 
 class EstimateView(QWidget):
-    chosen = pyqtSignal(object)               # estimate.End
-    library_wanted = pyqtSignal()
-    library_dropped = pyqtSignal()
-    paths_wanted = pyqtSignal()
+    chosen = Signal(object)               # estimate.End
+    library_wanted = Signal()
+    library_dropped = Signal()
+    paths_wanted = Signal()
 
     def __init__(self):
         super().__init__()

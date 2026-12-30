@@ -3,9 +3,9 @@ registers that are clocked for nothing."""
 import html
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont
-from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSplitter,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton, QSplitter,
                              QStackedWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 import theme
@@ -62,9 +62,9 @@ def _inside(path, module):
 
 
 class ActivityView(QWidget):
-    wanted = pyqtSignal()                     # read the recording, again if it was read before
-    chosen = pyqtSignal(object, object, str)  # symbol, tracing.Hit or None, a line about it
-    module_chosen = pyqtSignal(str)           # path of an instance
+    wanted = Signal()                     # read the recording, again if it was read before
+    chosen = Signal(object, object, str)  # symbol, tracing.Hit or None, a line about it
+    module_chosen = Signal(str)           # path of an instance
 
     def __init__(self, colors):
         super().__init__()

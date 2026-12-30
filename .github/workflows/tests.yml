@@ -49,6 +49,6 @@ jobs:
             echo '### Versions'
             echo '```'
             python --version
-            python -m pip list 2>/dev/null | grep -iE '^(PyQt6|pyslang|pytest|mcp)' || true
+            python -m pip list 2>/dev/null | grep -iE '^(PySide6|pyslang|pytest|mcp)' || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

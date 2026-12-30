@@ -3,8 +3,8 @@
 Shape(box, left, right, text_width) says which row each pin gets and how wide it all is; the layout
 works with that. `paint` draws it.
 """
-from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QPainter, QPainterPath, QPen, QPolygonF
 
 from layout import ROW
 

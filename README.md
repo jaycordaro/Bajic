@@ -705,5 +705,5 @@ and asm2rtl; the summary of the run lists what was skipped.
 
 Copyright 2026 Jay Cordaro. Bajic is under the [Apache License 2.0](LICENSE).
 
-It uses PyQt6, which has its own license: GPLv3, or a commercial one. This matters if you pass Bajic on together
-with PyQt6.
+It uses Qt through PySide6, which has its own license: LGPLv3, GPL, or a commercial one. This matters if you pass Bajic on
+together with PySide6.

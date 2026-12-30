@@ -12,7 +12,8 @@ import time
 from pathlib import Path
 
 import pytest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+import shiboken6
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 import bajic
 import cli
@@ -620,8 +621,9 @@ def test_garbage_is_collected_in_the_thread_of_the_window(window):
         gc.set_threshold(*old)
 
 
-def test_a_window_that_goes_before_its_messages_arrive(app, home):
-    """Qt must not call it any more. This used to crash."""
+@pytest.mark.parametrize("destroyed", [False, True])
+def test_a_window_that_goes_before_its_messages_arrive(app, home, destroyed):
+    """Qt must not call it any more once it is destroyed, which used to crash. If it is only closed, no box may open."""
     for _ in range(4):
         w = bajic.Window()
         w.show()
@@ -629,6 +631,8 @@ def test_a_window_that_goes_before_its_messages_arrive(app, home):
         w.remote._changed.emit()
         w.unreadable.emit("late")
         w.close()
+        if destroyed:
+            shiboken6.delete(w)
         del w
         gc.collect()
         for _ in range(3):

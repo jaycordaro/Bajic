@@ -3,10 +3,10 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from PyQt6.QtCore import QPointF, QRect, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import (QFont, QFontDatabase, QKeySequence, QPainter, QShortcut,
+from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
+from PySide6.QtGui import (QFont, QFontDatabase, QKeySequence, QPainter, QShortcut,
                          QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextFormat)
-from PyQt6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QTextEdit,
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QTextEdit,
                              QVBoxLayout, QWidget)
 
 _KEYWORDS = """alias always always_comb always_ff always_latch and assert assign assume automatic
@@ -99,7 +99,7 @@ _WORD = re.compile(r"[A-Za-z_][\w$]*")
 
 
 class _Editor(QPlainTextEdit):
-    word_clicked = pyqtSignal(object, bool)      # Word, whether Cmd (Ctrl) was down
+    word_clicked = Signal(object, bool)      # Word, whether Cmd (Ctrl) was down
 
     def __init__(self, colors):
         super().__init__()
@@ -205,7 +205,7 @@ class _Editor(QPlainTextEdit):
 
 
 class SourceView(QWidget):
-    word_clicked = pyqtSignal(object, bool)      # Word, whether Cmd (Ctrl) was down
+    word_clicked = Signal(object, bool)      # Word, whether Cmd (Ctrl) was down
 
     def __init__(self, colors):
         super().__init__()

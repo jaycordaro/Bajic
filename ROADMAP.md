@@ -12,7 +12,8 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-11 of 30 merged, 2 begun (the first part of P26 is merged, P13 is in an open pull request), 17 not started. Last checked on 30 December 2026.
+11 of 31 merged, 3 begun (the first part of P26 is merged, P13 is in an open pull request, P31 is committed on a
+branch), 17 not started. Last checked on 30 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -46,6 +47,7 @@ A feature gets four ticks, in this order:
 | [P28](docs/roadmap-spec.md#p28) | Performance benchmarks | – | – | – | – |  |
 | [P29](docs/roadmap-spec.md#p29) | Standalone application distribution | – | – | – | – |  |
 | [P30](docs/roadmap-spec.md#p30) | Command-line analysis reports | – | – | – | – | builds on P09 |
+| P31 | PySide6 instead of PyQt6, for release 1.0 | ✅ | – | ✅ | – | branch `feature/pyside6`; not in the specification |
 
 Also merged, but not a feature in the list: native Yosys, and designs in `/tmp` on Linux ([#14](https://github.com/jaycordaro/Bajic/pull/14)).
 
@@ -155,7 +157,21 @@ Different from the specification: Bajic reads the state machines itself, so asm2
 datapath” still opens asm2rtl. The ASM chart inside Bajic was added. State machines in a struct, in several registers or
 in a netlist are not found.
 
-### 8. P08: reset domains, with P18: register inventory
+### 8. P31: PySide6 instead of PyQt6
+
+Added after the specification, to prepare for release 1.0: PySide6 can be used under the LGPL, PyQt6 only under the GPL or a
+commercial licence.
+
+- [x] Bajic and its tests use PySide6. asm2rtl is its own program and can keep PyQt6
+- [x] A window that is closed shows no more messages, as PySide6 keeps it in memory
+- [x] All tests pass on macOS, and the pictures are the same as with PyQt6
+- [ ] Try it by hand: menus, file dialogs, the separate waves window, dark mode, sessions
+- [ ] The tests pass on Linux
+- [x] Commit
+- [ ] Open the pull request, after the one of P13 is merged
+- [ ] Merge
+
+### 9. P08: reset domains, with P18: register inventory
 
 P18 needs the reset, enable and clock of each register, which P08 finds.
 
@@ -173,5 +189,6 @@ A tick means that it is decided. The others are the defaults that the specificat
 | D6 | When CI starts | a small job while P09–P11 are built | P26 | ✅ |
 | D7 | First package | macOS | P29 | – |
 
-P29 also has a licence question: PyQt6 is under the GPL or a commercial licence, and Bajic under Apache 2.0. Settle what
-that means for an application that contains both before publishing one.
+Bajic uses PySide6 instead of PyQt6 from release 1.0 on. PyQt6 is under the GPL or a commercial licence; PySide6 can also be
+used under the LGPL. An application that contains it (P29) has to follow the terms of the LGPL, such as including the licence
+texts and letting people replace the Qt libraries. Check these before publishing one.

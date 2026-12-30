@@ -9,8 +9,8 @@ import time
 import traceback
 from collections import deque
 
-from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal, pyqtSlot
-from PyQt6.QtWidgets import QApplication, QMessageBox, QToolButton
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtWidgets import QApplication, QMessageBox, QToolButton
 
 import command_text
 import commands
@@ -82,9 +82,9 @@ _collector = None                                # outlives the window, as the t
 
 
 class Remote(QObject):
-    _wanted = pyqtSignal(object)
-    _changed = pyqtSignal()
-    _log = pyqtSignal(str, bool)
+    _wanted = Signal(object)
+    _changed = Signal()
+    _log = Signal(str, bool)
 
     def __init__(self, window):
         super().__init__(window)
@@ -122,11 +122,11 @@ class Remote(QObject):
         self.window.statusBar().addPermanentWidget(self.button)
         self._show()
 
-    @pyqtSlot(str, bool)
+    @Slot(str, bool)
     def _write(self, text, error):
         self.window.messages.log(text, error=error, again=True)
 
-    @pyqtSlot()
+    @Slot()
     def _show(self):
         on = self.server is not None
         for a in (self.edit_action, self.copy_action):
@@ -287,12 +287,12 @@ class Remote(QObject):
             self._asking.release()
 
     # ---- in the thread of the window
-    @pyqtSlot(object)
+    @Slot(object)
     def _add(self, job):
         self._jobs.append(job)
         self._work()
 
-    @pyqtSlot()
+    @Slot()
     def _work(self):
         """Do what is wanted, but not while the window reads a file or asks the user something."""
         while self._jobs:

@@ -12,7 +12,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, QProcess, QTemporaryDir, pyqtSignal
+from PySide6.QtCore import QObject, QProcess, QTemporaryDir, Signal
 
 from yosys_link import stubs
 
@@ -67,7 +67,7 @@ def read(output):
 
 
 class Checker(QObject):
-    done = pyqtSignal(object, list, str)
+    done = Signal(object, object, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)

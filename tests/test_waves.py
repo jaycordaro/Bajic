@@ -1,9 +1,9 @@
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QPoint, QRectF, Qt
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtCore import QPoint, QRectF, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 import model
 import bajic
