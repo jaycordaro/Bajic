@@ -470,8 +470,12 @@ class Tracer:
                     queue.append(child)
         return list(found.values())
 
+    def tick(self):
+        """Called before each search. Another function in its place can end a long trace by an exception."""
+
     def trace(self, symbols, direction, bits=WHOLE):
         """`symbols`: signals, interface instances or arrays of them. `bits`: (lowest, highest)."""
+        self.tick()
         drivers = direction == DRIVERS
         result, known, seen, code = Result(), {}, set(), set()
         queue = deque((s, bits) for s in _signals(symbols))

@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-7 of 30 merged, 2 begun (the first part of P26 is merged, P09 is in an open pull request), 21 not started. Last checked on 29 December 2026.
+8 of 30 merged, 2 begun (the first part of P26 is merged, P10 is in an open pull request), 20 not started. Last checked on 29 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -24,8 +24,8 @@ A feature gets four ticks, in this order:
 | [P06](docs/roadmap-spec.md#p06) | RTL structural lint overlays | ✅ | ✅ | ✅ | ✅ | [#13](https://github.com/jaycordaro/Bajic/pull/13) |
 | [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | ✅ | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
 | [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
-| [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | – | [#18](https://github.com/jaycordaro/Bajic/pull/18) |
-| [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | – | – | – | – | builds on P09 |
+| [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | ✅ | [#18](https://github.com/jaycordaro/Bajic/pull/18) |
+| [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | – | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
 | [P11](docs/roadmap-spec.md#p11) | Native MCP server | – | – | – | – | builds on P10 |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | – | – | – | – | builds on estimates |
 | [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | – | – | – | – | builds on asm2rtl |
@@ -86,13 +86,42 @@ More systems, and jobs with native Yosys, Verilator or asm2rtl, stay in P26 for 
 - [x] The acceptance checks in P09.4 for the console
 - [x] Commit
 - [x] Open the pull request ([#18](https://github.com/jaycordaro/Bajic/pull/18))
-- [ ] Merge
+- [x] Merge
 
-Tests on Linux are still to come. Some X traces in a large recording take up to 7 seconds.
+Some X traces in a large recording take up to 7 seconds.
 
 ### 4. P10: local socket
 
+- [x] A socket on 127.0.0.1 only, off unless it is wanted: `--listen-local`, or the settings menu
+- [x] A new session key each time, and a file with it that only the user can read
+- [x] Requests and answers as in P10.2, with the errors and limits of P10.3
+- [x] Navigation for every connected program, and changes to the session with `--edit` (D2)
+- [x] `reload`, `waves open`, `waves remove`, `waves list` and `save`, in the console too
+- [x] The window can be used while a trace runs, and an answer about an old design is refused
+- [x] The acceptance checks in P10.4
+- [x] Commit
+- [x] Open the pull request ([#19](https://github.com/jaycordaro/Bajic/pull/19))
+- [ ] Merge
+
+Different from the specification: navigation needs no separate permission (D2), the parameter with the key is called
+`key`, and long lists are read on with `offset` and `revision` instead of a token. There is no IPv6. On Windows there
+is no file with the key; it can be copied from the window.
+
 ### 5. P11: MCP server
+
+Not started. It builds on P10.
+
+- [ ] Named sessions: `--listen-local --name pipe` always writes `~/.bajic/pipe.json`, so that a client is set up once.
+      The key in it is still new each time. If that session is not open, the client gets an error, not another window
+- [ ] An MCP server over standard input and output that connects to one open window (D5)
+- [ ] The tools of P11.3, which give facts only (D4): 25 search results unless more are asked for, 100 at most, and 30
+      steps in a trace
+- [ ] The acceptance checks in P11.5
+- [ ] Commit
+- [ ] Open the pull request
+- [ ] Merge
+
+Different from the specification: the client names the session, instead of the path of a file that changes each time.
 
 ### 6. P08: reset domains, with P18: register inventory
 
@@ -100,15 +129,15 @@ P18 needs the reset, enable and clock of each register, which P08 finds.
 
 ## Decisions
 
-The recommended defaults from the specification. A tick means that it is confirmed.
+A tick means that it is decided. The others are the defaults that the specification recommends.
 
-| | Question | Default | Needed for | Decided |
+| | Question | Answer | Needed for | Decided |
 |---|---|---|---|:---:|
 | D1 | How scripts call Bajic | `--command`, can be repeated | P09 | ✅ |
-| D2 | What a connected program may change | nothing; navigation after a local grant | P10 | – |
-| D3 | How programs find the session | a protected connection file and a random port | P10 | – |
-| D4 | How much of the design a model may get | facts, relative paths and lines; no source, recordings or logs | P11 | – |
-| D5 | MCP without an open window | not in the first release | P11 | – |
+| D2 | What a connected program may change | what the window shows; with `--edit` also the session: reload, recordings, waves, saving. Never the source | P10 | ✅ |
+| D3 | How programs find the session | they know the port and the session key: from a file that only the user can read, or copied from the window | P10 | ✅ |
+| D4 | How much of the design a model may get | facts only: names, values, connections, relative paths and lines. No source, whole recordings or logs | P11 | ✅ |
+| D5 | MCP without an open window | not in the first release: it connects to an open window | P11 | ✅ |
 | D6 | When CI starts | a small job while P09–P11 are built | P26 | ✅ |
 | D7 | First package | macOS | P29 | – |
 

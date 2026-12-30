@@ -135,7 +135,7 @@ class Sessions:
     # ---- saving
     def save(self):
         """Returns whether it was saved."""
-        return self._write(self.path) if self.path else self.save_as()
+        return self.save_to(self.path) if self.path else self.save_as()
 
     def save_as(self):
         first = Path(session.full(self.window.paths[0]))
@@ -143,9 +143,10 @@ class Sessions:
                              str(first.with_name(first.stem + session.SUFFIX)), _FILTER)
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setDefaultSuffix(session.SUFFIX[1:])
-        return bool(dialog.exec()) and self._write(dialog.selectedFiles()[0])
+        return bool(dialog.exec()) and self.save_to(dialog.selectedFiles()[0])
 
-    def _write(self, path):
+    def save_to(self, path):
+        """Returns whether it was saved."""
         try:
             session.write(path, self.contents())
         except OSError as e:

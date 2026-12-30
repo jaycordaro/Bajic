@@ -13,6 +13,7 @@ import gzip
 import os
 import re
 import struct
+import threading
 import tempfile
 import zlib
 from array import array
@@ -382,11 +383,13 @@ class _File:
         self.complete = True                     # False while a simulation still adds to it
         self._places, self._kinds, self._offsets = {}, {}, None
         self._kept, self._used = OrderedDict(), 0                # what was unpacked, oldest first
+        self._lock = threading.RLock()           # programs that are connected read in another thread
         self._scan(progress)
 
     def part(self, at, size):
-        self.f.seek(at)
-        data = self.f.read(size)
+        with self._lock:
+            self.f.seek(at)
+            data = self.f.read(size)
         if len(data) != size:
             raise ValueError("it ends too early")
         return data
@@ -444,14 +447,15 @@ class _File:
 
     def _keep(self, key, make):
         """make(), which gives (result, size in bytes), or its result if that is still there."""
-        if key in self._kept:
-            self._kept.move_to_end(key)
-            return self._kept[key][0]
-        found = self._kept[key] = make()
-        self._used += found[1]
-        while self._used > MAX_KEPT and len(self._kept) > 2:
-            self._used -= self._kept.popitem(last=False)[1][1]
-        return found[0]
+        with self._lock:
+            if key in self._kept:
+                self._kept.move_to_end(key)
+                return self._kept[key][0]
+            found = self._kept[key] = make()
+            self._used += found[1]
+            while self._used > MAX_KEPT and len(self._kept) > 2:
+                self._used -= self._kept.popitem(last=False)[1][1]
+            return found[0]
 
     def _check(self):
         now = os.fstat(self.f.fileno())          # a file put in its place would not matter
@@ -650,10 +654,11 @@ class LazyWave(Wave):
     def _start(self):
         """0, or -1 if there is no value at the start, or one that is replaced right away."""
         if self._starts is None:
-            self._starts = -1
+            starts = -1
             if self._firsts and self._file.sizes[self._index] != TEXT:
                 there = self._has(0) and self._changes(0)
-                self._starts = -1 if there and there.steps.at(0) == 0 else 0
+                starts = -1 if there and there.steps.at(0) == 0 else 0
+            self._starts = starts
         return -1 if self._failed else self._starts
 
     def _last_in(self, k):

@@ -155,6 +155,33 @@ def _ui_waves_add(r):
         f" and {len(r['added']) - 4} more" if len(r["added"]) > 4 else "")
 
 
+def _ui_waves_list(r):
+    cursors = ", ".join(_time(t) for t in r["cursors"])
+    return "\n".join([f"{len(r['signals'])} signal{'s' * (len(r['signals']) != 1)} in the waves, "
+                      f"cursor{'s' * (len(r['cursors']) != 1)} at {cursors}", *(f"  {s}" for s in r["signals"])])
+
+
+def _ui_waves_remove(r):
+    if not r["changed"]:
+        return f"{r['signal']} is not in the waves"
+    return f"Removed from the waves: {', '.join(r['removed'][:4])}" + (
+        f" and {len(r['removed']) - 4} more" if len(r["removed"]) > 4 else "")
+
+
+def _recording_open(r):
+    d = r["recording"]
+    return f"Opened {d['file']}, {_time(d['start'])} to {_time(d['end'])}"
+
+
+def _session_reload(r):
+    return f"Read {r['files']} file{'s' * (r['files'] != 1)} again" + (
+        " and the recording, which has changed" if r["recording_changed"] else "")
+
+
+def _session_save(r):
+    return f"Saved {r['file']}"
+
+
 def _path(r):
     """One way back from the root, along the data."""
     steps, first = {s["id"]: s for s in r["steps"]}, {}

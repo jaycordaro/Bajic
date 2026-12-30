@@ -20,7 +20,7 @@ _EXITS = {
     **dict.fromkeys(["UNKNOWN_COMMAND", "INVALID_ARGUMENT", "INVALID_TIME", "TIME_OUT_OF_RANGE"], BAD),
     **dict.fromkeys(["NO_DESIGN", "NO_RECORDING", "UNKNOWN_SIGNAL", "AMBIGUOUS_SIGNAL", "NOT_RECORDED",
                      "NO_SAMPLE", "GUI_REQUIRED"], ABSENT),
-    **dict.fromkeys(["LOAD_FAILED", "READ_FAILED", "UNSUPPORTED_VALUE", "INTERNAL_ERROR"], FAILED),
+    **dict.fromkeys(["LOAD_FAILED", "READ_FAILED", "SAVE_FAILED", "UNSUPPORTED_VALUE", "INTERNAL_ERROR"], FAILED),
 }
 
 
@@ -74,7 +74,7 @@ class Command:
     params: list = field(default_factory=list)
     needs: tuple = ()        # DESIGN, RECORDING, WINDOW
     example: str = ""
-    effect: str = "none"     # "view": it changes what the window shows
+    effect: str = "none"     # "view": it changes what the window shows; "edit": the session
 
     @property
     def syntax(self):
@@ -133,11 +133,24 @@ COMMANDS = {c.name: c for c in [
                                    False), _steps(400)],
             (DESIGN, RECORDING), "trace x pipe.fight --at 120ns"),
     Command("ui.reveal", "show", "Show an instance or a signal in the window.",
-            [Param("path", "text", "its full path, or the end of it if that is unique", option=False)], (DESIGN, WINDOW), "show pipe.u_alu", "view"),
+            [Param("path", "text", "its full path, or the end of it if that is unique", option=False)],
+            (DESIGN, WINDOW), "show pipe.u_alu", "view"),
     Command("ui.cursor", "cursor", "Move the active cursor in the waves.",
-            [Param("at", "time", "a time with its unit, such as 60ns or 1.25us", option=False)], (DESIGN, RECORDING, WINDOW), "cursor 60ns", "view"),
+            [Param("at", "time", "a time with its unit, such as 60ns or 1.25us", option=False)],
+            (DESIGN, RECORDING, WINDOW), "cursor 60ns", "view"),
     Command("ui.waves.add", "waves add", "Add a recorded signal to the waves.", [_signal()],
             (DESIGN, RECORDING, WINDOW), "waves add pipe.q", "view"),
+    Command("ui.waves.list", "waves list", "List the signals in the waves, and the cursors.", [],
+            (RECORDING, WINDOW), "waves list"),
+    Command("ui.waves.remove", "waves remove", "Remove a signal from the waves.", [_signal()],
+            (DESIGN, RECORDING, WINDOW), "waves remove pipe.q", "edit"),
+    Command("recording.open", "waves open", "Open another recording, a VCD or FST file.",
+            [Param("file", "text", "the file", option=False)], (WINDOW,), "waves open sim.fst", "edit"),
+    Command("session.reload", "reload", "Read the source again, and the recording if it has changed.", [],
+            (DESIGN, WINDOW), "reload", "edit"),
+    Command("session.save", "save", "Save the session.",
+            [Param("file", "text", "a new .bajic file; without one, the file the session has", None, option=False)],
+            (DESIGN, WINDOW), "save debug.bajic", "edit"),
 ]}
 _BY_WORDS = {tuple(c.words.split()): c for c in COMMANDS.values()}
 
