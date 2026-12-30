@@ -210,9 +210,31 @@ of each there are, and the depth in cells.
 - XOR, AOI, mux and enable-register cells are used where the library has them. Scan registers, registers
   with a synchronous reset and cells marked `dont_use` are not.
 - The module is built with and without full-adder cells, and the smaller result is shown.
-- The smallest cell of each function is used, and timing in the file is ignored. A real chip is larger: it
+- The smallest cell of each function is used, whatever its delay. A real chip is larger: it
   needs stronger cells, buffers and a clock tree. Large memories are not included.
 - A register or latch type that the library lacks gets a typical size, and the panel says so.
+
+### Longest paths
+
+“Longest paths” in the panel opens the Paths tab. It lists the longest paths between registers and ports, with one for each
+signal that they end at: the worst of its bits. Click a path to see its gates in a drawing, and the code at its end. Click
+the start, the end or a gate in the drawing for its details, and for its code if it has a name in the source.
+
+“Most gates first” works without a library. With a cell library that has delays, choose “Slowest first”: a few slow cells can
+take longer than many fast ones.
+
+- The delay of each cell comes from the tables in the `.lib` file, for the pins that it drives and for how fast its input
+  changes. Bajic reads tables by input slew and output load (`table_lookup`).
+- “Input slew” is assumed where a path starts, and “Output load” for each output port, memory and module without source. They
+  begin with values that suit the library.
+- “Buffers” assumes a tree of the library's smallest buffer after a cell that drives more than 8 pins, where that is faster.
+  Without it, a signal such as an enable for many registers looks far slower than it would be on a chip.
+- A path through a cell without a delay is “incomplete”. It comes after the others, with the part of its delay that is known.
+- “Beyond the table” means that a load or slew is larger than the library's tables, so that the delay is a guess.
+- Not included: wires, clock-to-output and setup of registers, what a register needs to drive its loads, stronger
+  cells, and whether a path can ever be used. So this compares paths. It is not a clock speed, and does not replace
+  timing analysis. The delay is usually higher than after real synthesis, which uses stronger cells and faster adders.
+- Paths through a loop of gates are not listed.
 
 ## Waves
 
@@ -615,12 +637,13 @@ plane tab from RTL.
 - `remote.py` lets other programs connect: the socket, the key and its file; `remote_view.py` runs what they ask for
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
-- `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
+- `estimate.py` counts gates, and `estimate_view.py` is their panel
+- `paths.py` finds the longest paths through them, by cells or by delay, and `path_view.py` is their tab
 - `waves.py` reads VCD files and finds the design in a recording, `fst.py` reads FST files, and `wave_view.py` is
   their tab
 - `active.py` finds the active driver by running code with recorded values
 - `flow.py` repeats that back through time, and `flow_view.py` draws it
-- `liberty.py` reads cell libraries for the estimates
+- `liberty.py` reads cell libraries, with their delays, for the estimates
 - `clocks.py` finds clocks and what crosses between them, and `clock_view.py` lists them
 - `lint.py` finds mistakes in the structure, `verilator_link.py` runs Verilator, and `lint_view.py` lists what they find
 - `session.py` reads and writes the file of a saved session, and `session_view.py` saves and restores the window

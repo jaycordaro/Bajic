@@ -53,6 +53,7 @@ from lint import Lint
 from lint_view import LEVELS, LintView, badge
 from estimate_view import EstimateView
 from nav_view import NavView
+from path_view import PathView
 from message_view import MessageView, Status
 from netlist import Netlist
 from remote_view import Remote
@@ -151,11 +152,14 @@ class Window(QMainWindow):
         self.lint_view = LintView(self.colors)
         self.lint_view.wanted.connect(self._want_lint)
         self.lint_view.chosen.connect(self.show_finding)
+        self.path_view = PathView(self.colors)
+        self.path_view.chosen.connect(self.show_end)
+        self.path_view.told.connect(lambda text: self.info.setText(text))
         self.checker = verilator_link.Checker(self)
         self.checker.done.connect(self._checked)
         self._checker_note = ""                  # what became of Verilator
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
-                                    self.flow_view, self.clock_view, self.activity_view, self.lint_view)
+                                    self.flow_view, self.clock_view, self.activity_view, self.lint_view, self.path_view)
         self.messages.cleared.connect(self._cleared)
         self.messages.console.line.entered.connect(self.command)
         self.messages.console.line.complete = lambda text: commands.complete(self.context(), text)
@@ -169,6 +173,7 @@ class Window(QMainWindow):
         self.traces.chosen.connect(self.show_hit)
         self.estimate_view = EstimateView()
         self.estimate_view.chosen.connect(self.show_end)
+        self.estimate_view.paths_wanted.connect(lambda: self.messages.open(self.path_view))
         self.estimate_view.library_wanted.connect(self.choose_library)
         self.estimate_view.library_dropped.connect(lambda: self.use_library([]))
         right = QSplitter(Qt.Orientation.Vertical)
@@ -369,7 +374,7 @@ class Window(QMainWindow):
         swap.setdefault(old.rgba(), self.link_color)
         for tree in self.findChildren(QTreeWidget):
             recolor(tree, swap)
-        for view in (self.diagram, self.flow_view.diagram, self.source, self.waves):
+        for view in (self.diagram, self.flow_view.diagram, self.path_view.diagram, self.source, self.waves):
             view.recolor()
         self.messages.recolor(swap)
         self._color_domains()                    # for the legend
@@ -467,6 +472,7 @@ class Window(QMainWindow):
         self.netlists, self.estimates = {}, {}
         self.nav.show_design(design)
         self.estimate_view.clear()
+        self.path_view.clear()
         self.found_clocks = None
         self.clock_view.clear()
         if self.domains_action.isChecked():
@@ -829,7 +835,7 @@ class Window(QMainWindow):
         if self.library is None:
             return estimate.read(data, module, self.index, locate)
         registers = self.compiler.output("registers.json")
-        results = [data] + [self.compiler.output("adders.json")] * bool(self.library.adder)
+        results = [data] + ([self.compiler.output("adders.json")] if self.library.adder else [])
         return min((estimate.read(d, module, self.index, locate, self.library, registers)
                     for d in results), key=lambda e: e.square)
 
@@ -857,11 +863,13 @@ class Window(QMainWindow):
         if again is None and not self.estimate_view.isHidden():
             again = self.estimate_view.module
         self.library, self.library_paths, self.estimates = library, paths, {}
+        self.path_view.clear()
         if again:
             self._make_estimate(again)
 
     def _open_estimate(self, found):
         self.estimate_view.show_estimate(found)
+        self.path_view.show_estimate(found)
 
     def show_end(self, end):
         """Show where the deepest path starts or ends: its line, and the diagram it belongs to."""

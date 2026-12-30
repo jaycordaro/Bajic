@@ -3,12 +3,13 @@
     library = load(["cells.lib"])        # -> Library; ValueError if it cannot be used
     library.files()                      # what Yosys needs of it: {file name: text}
 
-Only names, areas, pins and functions are used. Real files can be hundreds of megabytes of timing tables,
-so Yosys gets small files with the cells it can choose from instead.
+Real files can be hundreds of megabytes of timing tables, so Yosys gets small files with the names, areas, pins and
+functions of the cells it can choose from instead. For paths.py, the delays of those that it can choose are read, too.
 
 No Qt in here.
 """
 import re
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,7 +18,10 @@ _ITEM = re.compile(r'''\s*(?:([\w.]+)\s*:\s*("(?:[^"\\]|\\.)*"|[^;\n{}]*)\s*;?
                          |([\w.]+)\s*\(((?:"(?:[^"\\]|\\.)*"|[^)"])*)\)\s*([{;]?)
                          |([};]))''', re.X)
 _BRACE = re.compile(r"[{}]")
-_WANTED = {"cell", "pin", "ff", "latch"}
+_WANTED = {"cell", "pin", "ff", "latch", "lu_table_template"}
+_TIMING = {"pin", "timing", "cell_rise", "cell_fall", "rise_transition", "fall_transition"}
+_NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_SENSE = {"positive_unate": {"rise": ("rise",), "fall": ("fall",)}, "negative_unate": {"rise": ("fall",), "fall": ("rise",)}}
 _COMPLEX = {"bus", "bundle", "ff_bank", "latch_bank", "statetable"}      # cells Yosys is not offered
 _TOKEN = re.compile(r"\s*([\w.\[\]]+|[!'^*&+|()])")
 _MOST_INPUTS = 6                         # of the cells for logic: as many as ABC accepts
@@ -121,6 +125,32 @@ def _genlib(f):
 # ---- cells
 
 @dataclass
+class Table:
+    """A delay, or how long a change takes (slew), by the slew of the input and the load of the output."""
+    slews: list                      # ns
+    loads: list                      # pF
+    values: list                     # ns: a row of all loads for each slew
+
+    def at(self, slew, load):
+        """(value, whether the table ends before there). Between its points, and outside, it is a straight line."""
+        i, a, far = self._between(self.slews, slew)
+        j, b, far_too = self._between(self.loads, load)
+        columns = len(self.loads)
+        row, step, side = i * columns + j, columns * (len(self.slews) > 1), columns > 1
+        v = self.values
+        low = v[row] + (v[row + side] - v[row]) * b
+        high = v[row + step] + (v[row + step + side] - v[row + step]) * b
+        return max(low + (high - low) * a, 0.0), far or far_too
+
+    @staticmethod
+    def _between(points, x):
+        if len(points) == 1:
+            return 0, 0.0, False
+        i = min(max(bisect_right(points, x) - 1, 0), len(points) - 2)
+        return i, (x - points[i]) / (points[i + 1] - points[i]), x > points[-1]
+
+
+@dataclass
 class Cell:
     name: str
     area: float
@@ -131,6 +161,10 @@ class Cell:
     usable: bool = True              # whether Yosys may choose it
     state: dict = field(default_factory=dict)        # of a register or latch: its attributes
     names: tuple = ()                # what the functions call its value and the inverse of that
+    loads: dict = field(default_factory=dict)        # input pin -> its capacitance in pF, if known
+    # (input, output, edge of the output) -> [(edge of the input, Table of the delay, Table of the slew)]. Only for the
+    # cells that Yosys can choose, and only where the file has both tables.
+    arcs: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -139,9 +173,12 @@ class Library:
     cells: dict                      # name -> Cell
     nand: Cell                       # the smallest NAND2
     adder: tuple = None              # (Cell, sum pin, whether inverted, carry pin, whether inverted)
+    inverter: Cell = None            # the smallest
+    buffer: Cell = None              # the smallest
 
-    def files(self):
-        gates, best = [], {}
+    def logic(self):
+        """The cells for logic that Yosys can choose: {(inputs, truth table): the smallest Cell}."""
+        best = {}
         for c in self.cells.values():
             if c.usable and c.kind == "gate" and len(c.outputs) == 1 \
                     and 0 < len(c.inputs) <= _MOST_INPUTS:
@@ -149,7 +186,24 @@ class Library:
                 key = len(c.inputs), table(f, sorted(c.inputs))
                 if key not in best or c.area < best[key].area:
                     best[key] = c
-        for (n, values), c in best.items():
+        return best
+
+    def timed(self):
+        """Whether the library has delays for paths.py."""
+        return any(c.arcs for c in self.logic().values())
+
+    def assumptions(self):
+        """(slew in ns, load in pF) for the ends of paths, if the user does not say: four of the smallest inverters as
+        the load, and what such an inverter makes of a change after some of them."""
+        load, slew = 4 * self.inverter.loads.get(self.inverter.inputs[0], 0.001), 0.05
+        arcs = [slope for tables in self.inverter.arcs.values() for _, _, slope in tables]
+        for _ in range(8 * bool(arcs)):
+            slew = max(slope.at(slew, load)[0] for slope in arcs)
+        return slew, load
+
+    def files(self):
+        gates = []
+        for (n, values), c in self.logic().items():
             (out, f), = c.outputs.items()
             if variables(f) == set(c.inputs):
                 delay, phase = _delay(values, n)
@@ -255,6 +309,8 @@ class _Group:
     values: dict = field(default_factory=dict)
     groups: list = field(default_factory=list)
     skipped: set = field(default_factory=set)
+    lists: dict = field(default_factory=dict)        # name (values);
+    span: tuple = (0, 0)             # of its text
 
 
 def _skip(text, at):
@@ -267,7 +323,7 @@ def _skip(text, at):
     raise ValueError("it ends in the middle of a group")
 
 
-def _read(text, group, at):
+def _read(text, group, at, wanted=_WANTED):
     """Fill the group from its text, which starts at `at`; returns where it ends."""
     while True:
         m = _ITEM.match(text, at)
@@ -281,14 +337,18 @@ def _read(text, group, at):
         elif m[1]:
             group.values[m[1]] = m[2].strip().strip('"')
         elif m[5] == "{":
-            if m[3] in _WANTED:
+            if m[3] in wanted:
                 names = [n.strip().strip('"') for n in m[4].split(",")]
                 inner = _Group(m[3], names)
                 group.groups.append(inner)
-                at = _read(text, inner, at)
+                start = at
+                at = _read(text, inner, at, wanted)
+                inner.span = start, at
             else:
                 group.skipped.add(m[3])
                 at = _skip(text, at)
+        else:
+            group.lists[m[3]] = m[4]
 
 
 def _single(text):
@@ -297,6 +357,65 @@ def _single(text):
     while f[0] == "not":
         f, inverted = f[1], not inverted
     return (f[1], inverted) if f[0] == "var" else None
+
+
+def _numbers(text):
+    return [float(n) for n in _NUMBER.findall(text)]
+
+
+def _units(top):
+    """What to multiply times and capacitances with, for ns and pF. Liberty's own defaults are these two."""
+    time = re.fullmatch(r"\s*([\d.]+)\s*([munpf]?s)\s*", top.values.get("time_unit", "1ns"))
+    load = re.fullmatch(r"\s*([\d.]+)\s*,\s*\"?\s*([np]?f+)\s*\"?\s*",
+                        top.lists.get("capacitive_load_unit", "1,pf").lower())
+    if not time or not load:
+        return None
+    return (float(time[1]) * {"s": 1e9, "ms": 1e6, "us": 1e3, "ns": 1, "ps": 1e-3, "fs": 1e-6}[time[2]],
+            float(load[1]) * {"nf": 1e3, "pf": 1, "ff": 1e-3}.get(load[2], 1))
+
+
+def _table(group, templates, units):
+    """The Table in a group such as cell_rise, or None if it depends on something else."""
+    template = templates.get(group.names[0]) if group.names else None
+    values = _numbers(group.lists.get("values", ""))
+    of, sizes = {}, []
+    for n in ("1", "2", "3"):
+        what = template.values.get(f"variable_{n}") if template else None
+        if what is None:
+            if f"index_{n}" in group.lists:
+                return None
+            continue
+        points = _numbers(group.lists.get(f"index_{n}") or template.lists.get(f"index_{n}", ""))
+        which = {"input_net_transition": 0, "input_transition_time": 0, "total_output_net_capacitance": 1}.get(what)
+        if which is None or which in of or not points or any(a >= b for a, b in zip(points, points[1:])):
+            return None
+        of[which] = [p * units[which] for p in points]
+        sizes.append(which)
+    slews, loads = of.get(0, [0.0]), of.get(1, [0.0])
+    if len(values) != len(slews) * len(loads):
+        return None
+    if sizes == [1, 0]:                          # the other way round
+        values = [values[j * len(slews) + i] for i in range(len(slews)) for j in range(len(loads))]
+    return Table(slews, loads, [v * units[0] for v in values])
+
+
+def _arcs(cell, text, templates, units):
+    """Fill the delays of a cell from its text."""
+    group = _Group("cell", [cell.name])
+    _read(text, group, 0, _TIMING)
+    for pin in group.groups:
+        for t in pin.groups if pin.kind == "pin" else ():
+            if t.kind != "timing" or not t.values.get("timing_type", "combinational").startswith("combinational"):
+                continue
+            tables = {g.kind: _table(g, templates, units) for g in t.groups}
+            for edge in ("rise", "fall"):
+                delay, slope = tables.get(f"cell_{edge}"), tables.get(f"{edge}_transition")
+                if not delay or not slope:
+                    continue
+                sources = _SENSE.get(t.values.get("timing_sense"), {}).get(edge, ("rise", "fall"))
+                for source in t.values.get("related_pin", "").split():
+                    for out in pin.names:
+                        cell.arcs.setdefault((source, out, edge), []).extend((e, delay, slope) for e in sources)
 
 
 def _cell(group):
@@ -313,6 +432,8 @@ def _cell(group):
         for name in g.names:
             if direction == "input":
                 cell.inputs.append(name)
+                if _NUMBER.fullmatch(g.values.get("capacitance", "")):
+                    cell.loads[name] = float(g.values["capacitance"])
                 if g.values.get("clock") == "true":
                     cell.roles[name] = "clock"
             elif direction in ("output", "inout"):
@@ -388,7 +509,7 @@ def _adder(cells):
 
 def load(paths):
     """The Library with the cells of some files, which may each have a part of them."""
-    cells, names = {}, []
+    cells, names, texts = {}, [], {}             # texts: cell -> where its delays are
     for path in paths:
         try:
             text = Path(path).read_text(encoding="utf-8", errors="replace")
@@ -405,9 +526,17 @@ def load(paths):
         except ValueError as e:
             raise ValueError(f"Cannot read {Path(path).name}: {e}.") from None
         names.append(start[1])
+        units = _units(top)
+        templates = {g.names[0]: g for g in top.groups if g.kind == "lu_table_template"}
         for group in top.groups:
             if group.kind == "cell" and re.fullmatch(r"[\d.eE+-]+", group.values.get("area", "")):
-                cells[group.names[0]] = _cell(group)
+                cell = cells[group.names[0]] = _cell(group)
+                if units:
+                    cell.loads = {pin: load * units[1] for pin, load in cell.loads.items()}
+                    texts[cell.name] = text, group.span, templates, units
+                else:
+                    cell.loads = {}
+                    texts.pop(cell.name, None)
 
     def smallest(inputs, values):
         return min((c for c in cells.values() if c.usable and c.kind == "gate"
@@ -415,11 +544,17 @@ def load(paths):
                     and table(*c.outputs.values(), c.inputs) == values),
                    key=lambda c: c.area, default=None)
     nand = smallest(2, 0b0111)
+    inverter, buffer = smallest(1, 0b01), smallest(1, 0b10)
     lacking = [what for what, has in (
-        ("inverter", smallest(1, 0b01)), ("buffer", smallest(1, 0b10)),     # ABC crashes without
+        ("inverter", inverter), ("buffer", buffer),     # ABC crashes without
         ("2-input NAND gate", nand),
         ("D flip-flop", any(c.usable and c.kind == "register" for c in cells.values()))) if not has]
     if lacking:
         raise ValueError(f"{' and '.join(names)} has no {' and no '.join(lacking)} that can be used. If "
                          "the cells are divided over several files, choose all of them.")
-    return Library(" + ".join(names), cells, nand, _adder(cells.values()))
+    library = Library(" + ".join(names), cells, nand, _adder(cells.values()), inverter, buffer)
+    for c in [*library.logic().values(), *(library.adder or ())[:1]]:
+        if c.name in texts and not c.arcs:
+            text, (first, last), templates, units = texts[c.name]
+            _arcs(c, text[first:last], templates, units)
+    return library

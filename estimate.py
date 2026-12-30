@@ -9,10 +9,11 @@ cells of a liberty.Library.
 No Qt in here.
 """
 import re
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 from netlist import declarations, places
+from paths import Gate, Paths
 
 _GATE = re.compile(r"\$_(NAND|NOR|NOT|AND|OR|XOR|XNOR|ANDNOT|ORNOT|MUX|NMUX|BUF|TBUF)_$")
 _LATCH = re.compile(r"\$_(DLATCH|SR)\w*_$")
@@ -51,6 +52,7 @@ class Estimate:
     depth: int = 0                   # gates in the longest chain; None if they form a loop
     start: End = None
     end: End = None
+    paths: Paths = None              # the other long chains
     missing: list = field(default_factory=list)      # modules without source
     note: str = ""
     # Only with a library, for which `gates` are the cells between registers:
@@ -93,13 +95,14 @@ class _Reader:
         starts = {}                  # bit -> how to describe it: arguments of _end
         ends = []                    # (bit, arguments of _end)
         enables = 0
-        driver, gates = {}, {}       # bit -> gate; gate -> (its input bits, its output bits)
+        gates, loads = {}, defaultdict(list)     # name -> Gate; bit -> capacitances of the pins that take it
         for name, port in self.data["ports"].items():
             for bit in port["bits"]:
                 if port["direction"] != "output":
                     starts[bit] = ("port", name, bit)
                 if port["direction"] != "input":
                     ends.append((bit, ("port", name, bit)))
+                    loads[bit].append(None)
         for name, cell in self.data["cells"].items():
             kind = cell["type"]
             if kind in ("$scopeinfo", "_ZERO", "_ONE"):      # the last two: constants from ABC
@@ -110,6 +113,10 @@ class _Reader:
                      else directions.get(pin, "input"), bits)
                     for pin, bits in cell["connections"].items()]
             gate = _GATE.match(kind)
+            for pin, direction, bits in pins:
+                if direction != "output":
+                    for bit in bits:
+                        loads[bit].append(known.loads.get(pin) if known else None)
             before = out.area
             if known:
                 counts[kind][0] += 1
@@ -123,9 +130,8 @@ class _Reader:
                     self._replace(out, counts, kind, before)
                 elif self.library.adder and self.library.adder[0] is known:
                     out.adders += 1
-                gates[name] = ([b for _, d, bits in pins if d == "input" for b in bits],
-                               [b for _, d, bits in pins if d != "input" for b in bits])
-                driver.update(dict.fromkeys(gates[name][1], name))
+                gates[name] = Gate(kind, {p: bits[0] for p, d, bits in pins if d == "input" and bits},
+                                   {p: bits[0] for p, d, bits in pins if d != "input" and bits}, known)
                 continue
             if known:
                 pass
@@ -158,8 +164,16 @@ class _Reader:
                                key=lambda c: (-c[2], c[0]))
             out.square = sum(area for _, _, area in out.cells)
             out.area = out.gated_area = out.square / self.library.nand.area
-        self._longest(out, starts, ends, driver, gates)
+        out.paths = Paths(gates, starts, ends, loads, self._end, self._between)
+        if out.paths.looped:
+            out.depth = None
+        elif longest := out.paths.by_cells()[:1]:
+            out.depth, out.start, out.end = len(longest[0].steps), longest[0].start, longest[0].end
         return out
+
+    def _between(self, bit):
+        """The End for a signal between gates, or None if none has a name in the source."""
+        return self._signal(self.names[bit], "signal") if self.names.get(bit) else None
 
     def _replace(self, out, counts, kind, before):
         """Count a cell that the library lacks, by the area that was just added for it."""
@@ -177,37 +191,6 @@ class _Reader:
         """The area for the resets and sets of a register or latch."""
         each = _SYNC if cell["type"].startswith("$_SDFF") else _ASYNC
         return each * sum(pin in cell["connections"] for pin in ("R", "S", "L"))
-
-    def _longest(self, out, starts, ends, driver, gates):
-        users, waiting = defaultdict(list), {}
-        for g, (inputs, _) in gates.items():
-            before = {driver[b] for b in inputs if b in driver}
-            waiting[g] = len(before)
-            for d in before:
-                users[d].append(g)
-        depth, slowest = {}, {}                  # gate -> gates up to it, its latest input bit
-        ready = deque(g for g, n in waiting.items() if not n)
-        while ready:
-            g = ready.popleft()
-            inputs = [b for b in gates[g][0] if isinstance(b, int)]
-            slowest[g] = max(inputs, key=lambda b: depth.get(driver.get(b), 0), default=None)
-            depth[g] = 1 + depth.get(driver.get(slowest[g]), 0)
-            for u in users[g]:
-                waiting[u] -= 1
-                if not waiting[u]:
-                    ready.append(u)
-        if len(depth) < len(gates):
-            out.depth = None
-            return
-        chains = [(depth[driver[b]], b, e) for b, e in ends if b in driver]
-        if not chains:
-            return
-        out.depth, bit, end = max(chains, key=lambda c: c[0])
-        out.end = self._end(*end)
-        while bit in driver:
-            bit = slowest[driver[bit]]
-        if bit in starts:
-            out.start = self._end(*starts[bit])
 
     # ---- describing the ends
     def _end(self, what, name, detail):

@@ -16,6 +16,7 @@ class EstimateView(QWidget):
     chosen = pyqtSignal(object)               # estimate.End
     library_wanted = pyqtSignal()
     library_dropped = pyqtSignal()
+    paths_wanted = pyqtSignal()
 
     def __init__(self):
         super().__init__()
@@ -23,6 +24,8 @@ class EstimateView(QWidget):
         self.title.setMinimumWidth(1)
         close = QToolButton(text="✕", autoRaise=True, toolTip="Close the estimates")
         close.clicked.connect(self.hide)
+        self.paths = QToolButton(text="Longest paths", autoRaise=True, toolTip="List the longest paths between registers")
+        self.paths.clicked.connect(self.paths_wanted)
         self.library = QToolButton(text="Cell library ▾", autoRaise=True,
                                    toolTip="Estimate the area with the cells of a chip process",
                                    popupMode=QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -43,6 +46,7 @@ class EstimateView(QWidget):
         bar = QHBoxLayout()
         bar.setContentsMargins(10, 4, 6, 4)
         bar.addWidget(self.title, 1)
+        bar.addWidget(self.paths)
         bar.addWidget(self.library)
         bar.addWidget(close)
         column = QVBoxLayout(self)

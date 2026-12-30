@@ -1,0 +1,31 @@
+/* Made up, so that delays are easy to add up. Times are in 10 ps, capacitances in fF. INV is fast, NAND2 is slow. */
+library (timing) {
+  delay_model : table_lookup;
+  time_unit : "10ps";
+  capacitive_load_unit (1, ff);
+  lu_table_template (both) { variable_1 : input_net_transition; variable_2 : total_output_net_capacitance;
+    index_1 ("0, 10"); index_2 ("0, 10"); }
+  lu_table_template (turned) { variable_1 : total_output_net_capacitance; variable_2 : input_net_transition;
+    index_1 ("0, 10"); index_2 ("0, 10"); }
+  lu_table_template (load) { variable_1 : total_output_net_capacitance; index_1 ("0, 10"); }
+  lu_table_template (length) { variable_1 : output_net_length; index_1 ("0, 10"); }
+  cell (INV) { area : 1; pin (A) { direction : input; capacitance : 1; }
+    pin (Y) { direction : output; function : "!A";
+      timing () { related_pin : "A"; timing_sense : negative_unate;
+        cell_rise (both) { values ("1, 2", "3, 4"); } rise_transition (load) { values ("1, 11"); }
+        cell_fall (both) { values ("1, 2", "3, 4"); } fall_transition (load) { values ("1, 11"); } } } }
+  cell (BUF) { area : 1.5; pin (A) { direction : input; capacitance : 1; }
+    pin (Y) { direction : output; function : "A"; } }
+  cell (NAND2) { area : 2; pin (A, B) { direction : input; capacitance : 2; }
+    pin (Y) { direction : output; function : "!(A & B)";
+      timing () { related_pin : "A B"; timing_type : combinational; timing_sense : negative_unate;
+        cell_rise (turned) { values ("50, 52", "60, 62"); } rise_transition (scalar) { values ("4"); }
+        cell_fall (turned) { values ("40, 42", "50, 52"); } fall_transition (scalar) { values ("4"); } } } }
+  cell (NOR2) { area : 2; pin (A, B) { direction : input; capacitance : 2; }
+    pin (Y) { direction : output; function : "!(A | B)";
+      timing () { related_pin : "A";
+        cell_rise (length) { values ("1, 2"); } rise_transition (scalar) { values ("4"); } } } }
+  cell (DFF) { area : 8; ff (IQ, IQN) { clocked_on : "CK"; next_state : "D"; }
+    pin (D) { direction : input; capacitance : 3; } pin (CK) { direction : input; clock : true; capacitance : 1; }
+    pin (Q) { direction : output; function : "IQ"; } }
+}

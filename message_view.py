@@ -74,7 +74,7 @@ class MessageView(QTabWidget):
     cleared = pyqtSignal(object)              # the tab that was emptied
     moved = pyqtSignal(object, bool)          # a tab, whether it is in its own window now
 
-    def __init__(self, font, colors, waves, flow, clocks, activity, lint):
+    def __init__(self, font, colors, waves, flow, clocks, activity, lint, paths):
         super().__init__()
         self.colors, self._last = colors, None
         self.entries = deque()                   # what the console shows
@@ -99,6 +99,8 @@ class MessageView(QTabWidget):
         self.addTab(activity, "Activity")
         self.lint = lint
         self.addTab(lint, "Lint")
+        self.paths = paths
+        self.addTab(paths, "Paths")
         self.setCurrentWidget(self.console)
         corner = QWidget()
         row = QHBoxLayout(corner)
