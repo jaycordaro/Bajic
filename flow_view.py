@@ -14,7 +14,7 @@ HINT = "Shows how a signal got its value: right-click it in the waves, the diagr
        "and choose “Trace back through time” or “Trace the origin of X”."
 
 
-class _FlowDiagram(Diagram):
+class FlowDiagram(Diagram):
     """Keeps the text readable: what does not fit is reached by scrolling."""
     LEAST = 0.8                               # scale
     focus = None                              # id of the box to show if not all fits
@@ -37,7 +37,7 @@ class FlowView(QWidget):
     def __init__(self, colors):
         super().__init__()
         self.flow, self.boxes = None, {}      # box id -> Step
-        self.diagram = _FlowDiagram(colors)
+        self.diagram = FlowDiagram(colors)
         self.diagram.box_clicked.connect(self._click)
         self.diagram.menu_at = self._menu_at
         self.title = QLabel(HINT)
