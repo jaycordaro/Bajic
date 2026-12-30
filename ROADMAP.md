@@ -12,8 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-11 of 31 merged, 3 begun (the first part of P26 is merged, P13 is in an open pull request, P31 is committed on a
-branch), 17 not started. Last checked on 30 December 2026.
+12 of 31 merged, 2 begun (the first part of P26 is merged, P31 is in an open pull request), 17 not started. Last checked on 30 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -29,7 +28,7 @@ branch), 17 not started. Last checked on 30 December 2026.
 | [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | ✅ | ✅ | ✅ | ✅ | [#19](https://github.com/jaycordaro/Bajic/pull/19) |
 | [P11](docs/roadmap-spec.md#p11) | Native MCP server | ✅ | ✅ | ✅ | ✅ | [#20](https://github.com/jaycordaro/Bajic/pull/20) |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | ✅ | ✅ | ✅ | ✅ | [#21](https://github.com/jaycordaro/Bajic/pull/21) |
-| [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | ✅ | ✅ | ✅ | – | [#22](https://github.com/jaycordaro/Bajic/pull/22), on top of P12 |
+| [P13](docs/roadmap-spec.md#p13) | Interactive FSM visualization | ✅ | ✅ | ✅ | ✅ | [#22](https://github.com/jaycordaro/Bajic/pull/22) |
 | [P14](docs/roadmap-spec.md#p14) | Hardware-aware Git diff | – | – | – | – |  |
 | [P15](docs/roadmap-spec.md#p15) | Waveform comparison | – | – | – | – | builds on P04 |
 | [P16](docs/roadmap-spec.md#p16) | Protocol decoding | – | – | – | – |  |
@@ -47,7 +46,7 @@ branch), 17 not started. Last checked on 30 December 2026.
 | [P28](docs/roadmap-spec.md#p28) | Performance benchmarks | – | – | – | – |  |
 | [P29](docs/roadmap-spec.md#p29) | Standalone application distribution | – | – | – | – |  |
 | [P30](docs/roadmap-spec.md#p30) | Command-line analysis reports | – | – | – | – | builds on P09 |
-| P31 | PySide6 instead of PyQt6, for release 1.0 | ✅ | – | ✅ | – | branch `feature/pyside6`; not in the specification |
+| P31 | PySide6 instead of PyQt6, for release 1.0 | ✅ | – | ✅ | – | [#23](https://github.com/jaycordaro/Bajic/pull/23); not in the specification |
 
 Also merged, but not a feature in the list: native Yosys, and designs in `/tmp` on Linux ([#14](https://github.com/jaycordaro/Bajic/pull/14)).
 
@@ -150,8 +149,8 @@ a loop of gates are not listed. The delays are for comparing paths, and usually 
 - [x] An ASM chart of the same machine, with outputs, register transfers and decisions, that follows the cursor too
 - [x] The acceptance checks in P13
 - [x] Commit
-- [x] Open the pull request ([#22](https://github.com/jaycordaro/Bajic/pull/22)), to be merged after the one of P12
-- [ ] Merge
+- [x] Open the pull request ([#22](https://github.com/jaycordaro/Bajic/pull/22))
+- [x] Merge
 
 Different from the specification: Bajic reads the state machines itself, so asm2rtl is not needed. “View as ASM +
 datapath” still opens asm2rtl. The ASM chart inside Bajic was added. State machines in a struct, in several registers or
@@ -168,7 +167,7 @@ commercial licence.
 - [ ] Try it by hand: menus, file dialogs, the separate waves window, dark mode, sessions
 - [ ] The tests pass on Linux
 - [x] Commit
-- [ ] Open the pull request, after the one of P13 is merged
+- [x] Open the pull request ([#23](https://github.com/jaycordaro/Bajic/pull/23))
 - [ ] Merge
 
 ### 9. P08: reset domains, with P18: register inventory
