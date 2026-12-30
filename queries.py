@@ -3,13 +3,13 @@
     context = Context(design, dump)
     commands.run(context, "trace.drivers", {"signal": "pipe.q"})
 
-Nothing here changes the design, the recording or what a window shows. Files are named relative to `base`.
+Questions change nothing. What changes the window or its session is done by the window itself. Files are named relative to `base`.
 Times are exact: they are whole steps of the recording, or an error.
 """
 import hashlib
-from bisect import bisect_left
 import os
 import re
+from bisect import bisect_left
 from fractions import Fraction
 
 import active
@@ -88,14 +88,14 @@ class Context:
     def __init__(self, design=None, dump=None, chosen=None, window=None, base=None, link=None, tracer=None,
                  finder=None, serial=0):
         """`chosen`: places of the top modules in the recording, as for waves.Link. `window`: what does the
-        commands that change the view, if there is one: it has reveal(Entry), move_cursor(time) and
-        add_waves(symbol, signals). `link`, `tracer`, `finder`: if they are there already. `serial`: another
+        commands that change the view or the session, if there is one. `link`, `tracer`, `finder`: if they are there already. `serial`: another
         one gives another revision, though nothing else is different."""
         self.design, self.dump, self.window = design, dump, window
         self.base = os.path.realpath(base or os.getcwd())
         self.link = link or (waves.Link(dump, design, chosen) if design and dump else None)
         self.tracer = tracer or (tracing.Tracer(design) if design else None)
         self.serial = serial
+        self.effects = {"none", "view", "edit"}  # of the commands that "help" lists
         self.active = active.Finder(self.tracer, self.link) if self.link else None
         self.finder = finder or (Finder(design) if design else None)
         self.errors = design.problems()[0] if design else 0
@@ -124,6 +124,8 @@ class Context:
                 raise CommandError("READ_FAILED", f"{self._file(self.dump.path)}: {self.dump.problem}")
         if command.name == "command.list":
             return {"schema": SCHEMA, **result}
+        if command.effect == "edit":             # there may be another design or recording now
+            return {"schema": SCHEMA, "revision": self.window.context().revision, **result}
         extra = [f"The source has {self.errors} error{'s' * (self.errors != 1)}, so this can be incomplete."] \
             if self.errors and commands.WINDOW not in command.needs else []
         return {"schema": SCHEMA, "revision": self.revision, **result,
@@ -294,7 +296,7 @@ class Context:
                 raise CommandError("UNKNOWN_COMMAND", f"There is no command “{topic}”. “help” lists them.")
             return {"commands": [found.as_dict()]}
         return {"commands": [c.as_dict() for c in commands.COMMANDS.values()
-                             if self.window or commands.WINDOW not in c.needs]}
+                             if c.effect in self.effects and (self.window or commands.WINDOW not in c.needs)]}
 
     def _design_info(self):
         d, dump = self.design, self.dump
@@ -304,9 +306,12 @@ class Context:
         notes = [f"{t['path']} was not found in the recording." for t in tops if dump and not t["recorded_as"]]
         return {"tops": tops, "files": len(d.files), "errors": self.errors,
                 "missing_files": [self._file(f) for f in d.missing],
-                "recording": dump and {"file": self._file(dump.path), "step": self._when(1),
-                                       "start": self._when(dump.start), "end": self._when(dump.end)},
-                "warnings": notes}
+                "recording": self._recording(), "warnings": notes}
+
+    def _recording(self):
+        dump = self.dump
+        return dump and {"file": self._file(dump.path), "step": self._when(1), "start": self._when(dump.start),
+                         "end": self._when(dump.end)}
 
     def _design_find(self, pattern, limit, offset):
         entries = self.finder.find(pattern, limit=1 << 60)[0]
@@ -461,15 +466,16 @@ class Context:
             return bool(self._cut(wave.bits(i), bits).strip("01"))
         i, after = wave.index(time), None
         while i >= 0:
+            self.tracer.tick()
             if bad(i):
                 return time if after is None else after - 1
             i, after = wave.prev(i), wave.time(i)
         i = wave.index(time)
         while (i := wave.next(i)) is not None:
+            self.tracer.tick()
             if bad(i):
                 return wave.time(i)
         return None
-
 
     # ---- what changes the view
     def _ui_reveal(self, path):
@@ -501,7 +507,18 @@ class Context:
     def _ui_cursor(self, at):
         return {"at": self._when(self.window.move_cursor(self._time(at)))}
 
+    def _ui_waves_list(self):
+        paths, cursors, active = self.window.shown_waves()
+        return {"signals": paths, "cursors": [self._when(t) for t in cursors], "active_cursor": active + 1,
+                "at": self._when(cursors[active])}
+
     def _ui_waves_add(self, signal):
+        target, wanted, notes = self._wanted(signal)
+        added = self.window.add_waves(target.symbol, wanted)
+        return {"signal": target.path, "added": added, "changed": bool(added), "warnings": notes}
+
+    def _wanted(self, signal):
+        """(Target, its waves.Signals, notes) to show or to remove."""
         target, notes = self._target(signal), []
         recorded, full = self.link.signals(target.symbol), target.path + target.rest
         wanted = [s for s in recorded if s.path == full or s.path.startswith((full + "[", full + "."))]
@@ -511,8 +528,38 @@ class Context:
                 notes.append(f"The waves show all of {wanted[0].path}, not only some bits.")
         if not wanted:
             raise CommandError("NOT_RECORDED", f"{full} is not in the recording.")
-        added = self.window.add_waves(target.symbol, wanted)
-        return {"signal": target.path, "added": added, "changed": bool(added), "warnings": notes}
+        return target, wanted, notes
+
+    # ---- what changes the session
+    def _ui_waves_remove(self, signal):
+        target, wanted, notes = self._wanted(signal)
+        removed = self.window.remove_waves([s.path for s in wanted])
+        return {"signal": target.path, "removed": removed, "changed": bool(removed), "warnings": notes}
+
+    def _full(self, file):
+        if "\0" in file:
+            raise CommandError("INVALID_ARGUMENT", "This is not the name of a file.")
+        return os.path.normpath(os.path.join(self.base, os.path.expanduser(file.strip())))
+
+    def _recording_open(self, file):
+        notes = self.window.open_recording(self._full(file))
+        return {"recording": self.window.context()._recording(), "warnings": notes}
+
+    def _session_reload(self):
+        before = self.dump
+        notes = self.window.read_again()
+        now = self.window.context()
+        if now.errors:
+            notes.append(f"The source has {now.errors} error{'s' * (now.errors != 1)}.")
+        return {"files": len(now.design.files), "errors": now.errors, "recording_changed": now.dump is not before,
+                "recording": now._recording(), "warnings": notes}
+
+    def _session_save(self, file):
+        if file is not None:
+            file = self._full(file)
+            if not file.lower().endswith(".bajic"):
+                raise CommandError("INVALID_ARGUMENT", "The name of a session must end in .bajic.")
+        return {"file": self._file(self.window.save_session(file)), "warnings": []}
 
 
 def _role(x):

@@ -20,7 +20,7 @@ import cli
 if __name__ == "__main__":
     cli.run_commands()                           # before Qt, which a server may not have
 
-from PyQt6.QtCore import QEvent, QProcess, Qt, QTimer
+from PyQt6.QtCore import QEvent, QProcess, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QAction, QActionGroup, QFont, QKeySequence
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInputDialog,
                              QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
@@ -55,6 +55,7 @@ from estimate_view import EstimateView
 from nav_view import NavView
 from message_view import MessageView, Status
 from netlist import Netlist
+from remote_view import Remote
 from session_view import Sessions
 from source_index import SourceIndex
 from source_view import SourceView
@@ -74,6 +75,8 @@ class Schematic:
 
 
 class Window(QMainWindow):
+    unreadable = pyqtSignal(str)         # why a recording cannot be read any further; from any thread
+
     def __init__(self, defines=(), incdirs=()):
         super().__init__()
         self.defines, self.incdirs = defines, incdirs
@@ -156,7 +159,10 @@ class Window(QMainWindow):
         self.messages.cleared.connect(self._cleared)
         self.messages.console.line.entered.connect(self.command)
         self.messages.console.line.complete = lambda text: commands.complete(self.context(), text)
-        self._context, self._serial = None, 0    # queries.Context, once a command needs it
+        self._context = self._base = None        # queries.Context, once a command needs it, and its folder
+        self._serial = 0                         # another one for each change of design or recording
+        self._told = None                        # what would be in message boxes, while a command runs
+        self.loading = 0                         # files that are being read, while the window reacts
         self.waves.window_wanted.connect(self._move_waves)
         self.messages.moved.connect(self._tab_moved)
         self.traces = self.messages.traces
@@ -200,12 +206,14 @@ class Window(QMainWindow):
         self.compiler.failed.connect(self._not_compiled)
         self.diagram.can_show_asm = lambda: asm_link.find() is not None
         self._build_toolbar()
-        self._build_menu()
         self.info = Status()
         self.info.setMinimumWidth(1)
         self.info.said.connect(self.messages.log)
         self.info.said.connect(self.messages.tell)
         self.statusBar().addWidget(self.info, 1)
+        self.remote = Remote(self)
+        self._build_menu()
+        self.unreadable.connect(self._tell_unreadable, Qt.ConnectionType.QueuedConnection)
         self.diagram.message.connect(self.info.setText)
         self.stop = QPushButton("Stop Yosys", flat=True)
         self.stop.clicked.connect(self._stop_yosys)
@@ -307,6 +315,8 @@ class Window(QMainWindow):
             group.addAction(a)
             view.addAction(a)
         menu.addSeparator()
+        self.remote.fill(menu)
+        menu.addSeparator()
         self.defaults_action = menu.addAction("Return to defaults", self.return_to_defaults)
         self.defaults_action.setToolTip("Look the same as the system, put the waves back into the panel, and give "
                                         "the parts of the window their first sizes")
@@ -396,6 +406,8 @@ class Window(QMainWindow):
 
     def take(self, design, paths, defines, incdirs, here):
         """Show a design that was just read, beginning with the module `here`."""
+        if self.design:
+            self.remote.stop("another design was opened")
         self.paths, self.defines, self.incdirs = paths, defines, incdirs
         self.here, self.history, self.schematic = here, [], None
         self.source.clear()
@@ -404,9 +416,10 @@ class Window(QMainWindow):
         self._use(design)
 
     def reload(self):
+        """Returns whether that was done; if not, everything stays as it is."""
         design = self.load(self.paths, self.defines, self.incdirs)
         if design is None:
-            return
+            return False
         # Stay in the same place, or in the closest enclosing module that still exists.
         shown, self.schematic = self.schematic, None
         path, here = self.here.path if self.here else "", None
@@ -433,6 +446,7 @@ class Window(QMainWindow):
             paths = [p for k in shown.keys for p in shown.netlist.nets[k].paths]
             paths += [p for b in shown.boxes for p in b.paths]
             self.show_schematic(here, shown.around if paths else "", paths, remember=False)
+        return True
 
     def load(self, paths, defines, incdirs):
         """The Design in some files; None after a message if they cannot be used."""
@@ -916,19 +930,24 @@ class Window(QMainWindow):
         def progress(part):
             dialog.setValue(min(int(part * 100), 99))
             return not dialog.wasCanceled()
+        self.loading += 1
         try:
             dump = waves.load(path, progress)
             if dump:                             # an FST file is read further while it is shown
-                dump.on_problem = lambda text: QTimer.singleShot(0, lambda: self.tell(
-                    QMessageBox.warning, "Cannot show all waves", f"{Path(path).name}: {text}"))
+                dump.on_problem = lambda text: self.unreadable.emit(f"{Path(path).name}: {text}")
             return dump
         except ValueError as e:
             error = str(e)
         finally:
+            self.loading -= 1
             dialog.close()
             dialog.deleteLater()
         self.tell(QMessageBox.warning, "Cannot show the waves", error)
         return None
+
+    @pyqtSlot(str)
+    def _tell_unreadable(self, text):
+        self.tell(QMessageBox.warning, "Cannot show all waves", text)
 
     def close_waves(self):
         self.dump = None
@@ -939,7 +958,7 @@ class Window(QMainWindow):
     def _link(self):
         """Connect the design and the dump, after a change of either."""
         self._noted = {}
-        self._context = None
+        self._context = self._base = None
         self._serial += 1
         self.flow_view.clear()                   # it refers to the old ones
         self.activity = None
@@ -997,6 +1016,15 @@ class Window(QMainWindow):
     def context(self):
         """What the commands work on: the design and the recording that are open now."""
         if self._context is None:
+            self._context = queries.Context(
+                **self.context_parts()[1], window=self, link=self.link, tracer=self.tracer if self.design else None,
+                finder=self.nav.finder)
+        return self._context
+
+    def context_parts(self):
+        """(serial, arguments for another queries.Context of the same): one for another thread shares only
+        the design and the recording."""
+        if self._base is None:
             base = os.getcwd()
             if self.design:                      # files are named from here, or from where they all are
                 folders = {os.path.dirname(f) for f in self.design.files}
@@ -1005,16 +1033,14 @@ class Window(QMainWindow):
                         base = os.path.commonpath(folders)
                     except ValueError:           # on several drives
                         pass
-            self._context = queries.Context(
-                self.design, self.dump if self.link else None, window=self, base=base, link=self.link,
-                tracer=self.tracer if self.design else None, finder=self.nav.finder, serial=self._serial)
-        return self._context
+            self._base = base
+        return self._serial, {"design": self.design, "dump": self.dump if self.link else None,
+                              "chosen": dict(self.scopes), "base": self._base, "serial": self._serial}
 
     def command(self, line):
         """Run a line that was typed in the console, and log it with its result."""
         log = self.messages.log
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        self.info.blockSignals(True)             # what it says would come twice
         try:
             name, params = commands.parse(line)
             context, command = self.context(), commands.COMMANDS[name]
@@ -1024,14 +1050,29 @@ class Window(QMainWindow):
             log(f"> {line}", again=True)
             line = ""
             self.messages.console.log.repaint()          # some take a while
-            log(*self._answer(command_text.show(name, commands.run(context, name, params))), again=True)
+            log(*self._answer(command_text.show(name, self.perform(name, params))), again=True)
         except commands.CommandError as e:
             if line:
                 log(f"> {line}", again=True)
             log(e.message, e.more.get("candidates", ()), error=True, again=True)
         finally:
-            self.info.blockSignals(False)
             QApplication.restoreOverrideCursor()
+
+    def perform(self, name, params):
+        """The result of a command, or CommandError. No message box comes up."""
+        self.info.blockSignals(True)             # what it says would come twice in the log
+        self._told = []
+        try:
+            return commands.run(self.context(), name, params)
+        finally:
+            self._told = None
+            self.info.blockSignals(False)
+
+    def _done(self, done, code, otherwise):
+        """What was told while a command did something: notes if it was done, else CommandError."""
+        if not done:
+            raise commands.CommandError(code, "\n".join(self._told) or otherwise)
+        return list(self._told)
 
     @staticmethod
     def _answer(text):
@@ -1050,6 +1091,35 @@ class Window(QMainWindow):
         there = {r.path for r in self.waves.rows}
         self.waves.add([Row(s.path, s, symbol.hierarchicalPath) for s in signals])
         return [s.path for s in signals if s.path not in there]
+
+    def shown_waves(self):
+        """(paths, times of the cursors, number of the active one)"""
+        canvas = self.waves.canvas
+        return [r.path for r in self.waves.rows], list(canvas.cursors), canvas.active
+
+    def remove_waves(self, paths):
+        """The paths that were in the waves."""
+        rows = [r for r in self.waves.rows if r.path in paths]
+        for r in rows:
+            self.waves.canvas.remove(r)
+        return [r.path for r in rows]
+
+    def open_recording(self, path):
+        return self._done(self.open_waves(path), "LOAD_FAILED", "The recording was not opened.")
+
+    def read_again(self):
+        return self._done(self.reload(), "LOAD_FAILED", "The source was not read.")
+
+    def save_session(self, path):
+        """The file it is in now. Only its own file is replaced."""
+        own = self.sessions.path
+        path = path or own
+        if path is None:
+            raise commands.CommandError("INVALID_ARGUMENT", "This session has no file yet. Name one.")
+        if os.path.lexists(path) and not (own and os.path.exists(own) and os.path.samefile(path, own)):
+            raise commands.CommandError("INVALID_ARGUMENT", f"{Path(path).name} is there already.")
+        self._done(self.sessions.save_to(path), "SAVE_FAILED", "The session was not saved.")
+        return self.sessions.path
 
     def _ports(self, module):
         """The symbols behind the ports of a module."""
@@ -1234,6 +1304,7 @@ class Window(QMainWindow):
     def report_error(self, kind, error, trace):
         """Show an error in this program in the console, instead of stopping."""
         if issubclass(kind, KeyboardInterrupt):  # Ctrl+C in the terminal
+            self.remote.remove_file()
             os._exit(130)
         sys.__excepthook__(kind, error, trace)
         self.messages.log("Error in the viewer:\n" + "".join(
@@ -1241,7 +1312,10 @@ class Window(QMainWindow):
         self.messages.open(self.messages.console)
 
     def tell(self, show, title, text):
-        """A message box, which the log keeps."""
+        """A message box, which the log keeps. While a command runs, its answer says it instead."""
+        if self._told is not None:
+            self._told.append(f"{title}: {text}")
+            return
         self.messages.log(f"{title}: {text}", error=True)
         show(self, title, text)
 
@@ -1249,6 +1323,7 @@ class Window(QMainWindow):
         if not self.sessions.may_leave():
             event.ignore()
             return
+        self.remote.stop()
         self.compiler.cancel()
         self.checker.cancel()
         self.messages.attach_all()               # a window left open would keep Bajic running
@@ -1631,6 +1706,13 @@ def main():
         window.open(args.paths)
     if args.waves and not saved:
         window.open_waves(args.waves)
+    if args.listen is not None:
+        if why := window.remote.start(args.listen, args.edit):
+            print(f"bajic: {why}", file=sys.stderr, flush=True)
+        else:
+            file = window.remote.file
+            print(f"Programs can connect to 127.0.0.1:{window.remote.server.port}. The session key is "
+                  + (f"in {file}" if file else "in the settings menu"), flush=True)
     code = app.exec()
     cli.leave(code)
 

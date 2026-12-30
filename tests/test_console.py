@@ -239,7 +239,7 @@ def test_a_saved_log_is_not_run(pipe, tmp_path, monkeypatch):
     type_in(pipe, "cursor 45ns")
     type_in(pipe, "cursor 20ns")
     pipe.waves.canvas.set_cursor(100)
-    assert pipe.sessions._write(str(tmp_path / "s.bajic"))
+    assert pipe.sessions.save_to(str(tmp_path / "s.bajic"))
     monkeypatch.setattr(bajic.Window, "command", lambda *a: pytest.fail("it was run"))
     assert pipe.sessions.open(str(tmp_path / "s.bajic"))
     assert pipe.waves.cursor == 100

@@ -10,6 +10,12 @@ import sys
 import session
 
 
+def _port(text):
+    if not text.isascii() or not text.isdigit() or int(text[:9]) > 65535:
+        raise argparse.ArgumentTypeError(f"{text} is not a port: 1 to 65535")
+    return int(text)
+
+
 def arguments(argv=None):
     p = argparse.ArgumentParser(prog="bajic.py", description="Browse a SystemVerilog codebase as block diagrams.")
     p.add_argument("paths", nargs="*", help="folders, .sv/.v files or .f file lists; or one saved session (.bajic)")
@@ -22,10 +28,24 @@ def arguments(argv=None):
                    help='run a command without a window, such as "trace drivers top.q"; can be given again. '
                         '"help" lists them')
     p.add_argument("--format", choices=["text", "json"], help="how to write the results of --command")
+    p.add_argument("--listen-local", dest="listen", nargs="?", type=_port, const=0, metavar="PORT",
+                   help="let other programs on this computer run commands in the window, if they know the session "
+                        "key; without PORT, the system chooses one")
+    p.add_argument("--edit", action="store_true",
+                   help="with --listen-local: they may also read the source again, open recordings, remove waves and "
+                        "save the session")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    for i, word in enumerate(argv):              # what follows can also be a folder
+        if word == "--listen-local" and not (argv[i + 1:] and argv[i + 1].isascii() and argv[i + 1].isdigit()):
+            argv[i] = "--listen-local=0"
     args = p.parse_args(argv)
     args.saved = any(str(f).lower().endswith(session.SUFFIX) for f in args.paths)
     if args.saved and (len(args.paths) > 1 or args.defines or args.incdirs or args.library):
         p.error("a session names its own files, -D, -I and --lib; only --waves can be given with it")
+    if args.edit and args.listen is None:
+        p.error("--edit goes with --listen-local")
+    if args.listen is not None and args.commands:
+        p.error("--listen-local needs the window, and --command has none")
     if args.format and not args.commands:
         p.error("--format goes with --command")
     return args

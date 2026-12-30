@@ -123,7 +123,10 @@ def test_gear(window, monkeypatch, app):
     chosen = []
     monkeypatch.setattr(theme, "apply", lambda: chosen.append(theme.chosen()))
     texts = [a.text() for a in window.gear.menu().actions() if not a.isSeparator()]
-    assert texts == ["Appearance", "Same as the system", "Light", "Dark", "Return to defaults"]
+    assert texts == ["Appearance", "Same as the system", "Light", "Dark",
+                     "Connected programs", "Let programs connect", "Let them change the session",
+                     "Copy the port and the session key", "Copy the path of the file with the key",
+                     "Return to defaults"]
     app.processEvents()
     split, whole = (s for s, _ in window.splitters)
     before = split.sizes(), whole.sizes()

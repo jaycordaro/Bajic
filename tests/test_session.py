@@ -163,7 +163,7 @@ def again(app, path, recording=None):
 def test_everything_comes_back(app, files, busy, told):
     before = look(busy)
     assert len(before["traces"]) == 3 and before["lit"] == ["mid"] and before["rows"][0][3]
-    assert busy.sessions._write(str(files / "s.bajic"))
+    assert busy.sessions.save_to(str(files / "s.bajic"))
     after = look(again(app, files / "s.bajic"))
     before["options"] = (["WIDE=1"], [session.full(files / "rtl") + "/"])
     assert after == before
@@ -174,7 +174,7 @@ def test_everything_comes_back(app, files, busy, told):
 
 
 def test_saving_again_changes_nothing(app, files, busy):
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     first = json.loads((files / "s.bajic").read_text())
     w = again(app, files / "s.bajic")
     assert w.sessions.save()
@@ -192,7 +192,7 @@ def console(w):
 
 def test_log_comes_back(app, files, busy):
     busy.messages.log("Two\nlines <b>", ["detail  a"], error=True)
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     before = console(busy)[:-1]                  # without "Saved"
     assert any(line.endswith("  Two") for line in before)
     w = bajic.Window()
@@ -240,7 +240,7 @@ def test_waves_window_activity_and_plain_view(app, files, busy):
     busy.activity_action.setChecked(True)
     busy._move_waves()
     busy.messages.hide()
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     w = again(app, files / "s.bajic")
     assert w.waves in w.messages.away and w.messages.isHidden() and not w.nav.isHidden()
     assert w.activity_action.isChecked() and w.activity.start == 5 and w.activity.end == 15
@@ -254,7 +254,7 @@ def test_waves_window_activity_and_plain_view(app, files, busy):
 
 
 def test_hidden_parts_have_room_later(app, files, busy):
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     w = again(app, files / "s.bajic")
     w.nav.show()
     app.processEvents()
@@ -262,7 +262,7 @@ def test_hidden_parts_have_room_later(app, files, busy):
 
 
 def test_source_that_changed(app, files, busy, told):
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     text = RTL.replace("  logic [7:0] mid;", "  // new\n  // lines\n  logic [7:0] mid;").replace("err;", "error;")
     (files / "rtl" / "t.sv").write_text(text)
     w = again(app, files / "s.bajic")
@@ -274,7 +274,7 @@ def test_source_that_changed(app, files, busy, told):
 
 def test_module_and_places_that_are_gone(app, files, busy, told):
     busy.go(busy.design.find("top"))
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     data = json.loads((files / "s.bajic").read_text())
     data["place"]["module"] = "top.old.deep"
     data["traces"][0]["hits"][0]["module"] = "top.old"
@@ -287,7 +287,7 @@ def test_module_and_places_that_are_gone(app, files, busy, told):
 
 
 def test_recording_that_changed(app, files, busy, told):
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     (files / "t.vcd").write_text(VCD.replace("#15\n1!\nb0 \"\nb11111111 \"\n#40\n", "#12\n"))
     w = again(app, files / "s.bajic")
     assert w.waves.canvas.cursors == [5, None, 12] and w.waves.canvas.active == 2
@@ -295,7 +295,7 @@ def test_recording_that_changed(app, files, busy, told):
 
 
 def test_another_time_unit_and_recording(app, files, busy, told):
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     fine = VCD.replace("$timescale 10 ns", "$timescale 1 ns")
     for time in (40, 15, 10, 5):
         fine = fine.replace(f"#{time}\n", f"#{time}0\n")
@@ -313,7 +313,7 @@ def answer(monkeypatch, *answers):
 
 
 def test_files_that_moved_are_asked_for_once(app, files, busy, told, monkeypatch, tmp_path):
-    busy.sessions._write(str(tmp_path / "s.bajic"))
+    busy.sessions.save_to(str(tmp_path / "s.bajic"))
     before = look(busy)["traces"]
     shutil.move(files, tmp_path / "q")
     left = answer(monkeypatch, session_view._HERE)
@@ -326,7 +326,7 @@ def test_files_that_moved_are_asked_for_once(app, files, busy, told, monkeypatch
 
 
 def test_going_on_without_the_recording(app, files, busy, told, monkeypatch):
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     first = json.loads((files / "s.bajic").read_text())
     (files / "t.vcd").rename(files / "away.vcd")
     answer(monkeypatch, session_view._WITHOUT)
@@ -359,7 +359,7 @@ def test_schematic_opens_as_the_block_diagram(app, files, busy):
     leaf = busy.design.find("top.a")
     busy.schematic = bajic.Schematic(leaf, None)
     busy.here = leaf
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     w = again(app, files / "s.bajic")
     assert w.here.path == "top" and w.schematic is None
     assert [i.box.name for i in w.diagram.boxes if i.selected] == ["a"]
@@ -370,7 +370,7 @@ def test_library(app, files, busy, monkeypatch):
     monkeypatch.setattr(bajic.liberty, "load", lambda paths: used.append(paths) or "library")
     (files / "x.lib").write_text("")
     busy.use_library([str(files / "x.lib")])
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     w = again(app, files / "s.bajic")
     assert w.library == "library" and used[1] == [session.full(files / "x.lib")]
     saved(files / "plain.bajic")
@@ -378,7 +378,7 @@ def test_library(app, files, busy, monkeypatch):
 
 
 def test_another_design_is_another_session(app, files, busy, tmp_path):
-    busy.sessions._write(str(files / "s.bajic"))
+    busy.sessions.save_to(str(files / "s.bajic"))
     assert busy.windowTitle() == "Bajic: rtl – s.bajic" and not busy.sessions.bar.isHidden()
     w = again(app, files / "s.bajic")
     assert w.defines == ["WIDE=1"]
@@ -389,7 +389,7 @@ def test_another_design_is_another_session(app, files, busy, tmp_path):
 
 def test_note_that_is_not_saved(app, files, busy, monkeypatch):
     s = busy.sessions
-    s._write(str(files / "s.bajic"))
+    s.save_to(str(files / "s.bajic"))
     s.note.selectAll()
     s.note.insert("new")
     assert busy.windowTitle().endswith("s.bajic*")
@@ -410,7 +410,7 @@ def test_menu_and_recent_sessions(app, files, busy, monkeypatch):
     s._fill_recent()
     assert [a.text() for a in s.recent.actions()] == ["No sessions yet"]
     for name in ("one", "two", "one"):
-        s._write(str(files / f"{name}.bajic"))
+        s.save_to(str(files / f"{name}.bajic"))
     s._fill_recent()
     assert [a.text() for a in s.recent.actions()] == ["one.bajic", "two.bajic", "", "Clear This List"]
     (files / "two.bajic").unlink()
@@ -432,7 +432,7 @@ def test_save_dialog_adds_the_ending(app, files, busy):
 
 
 def test_folder_that_cannot_be_written(app, files, busy, told):
-    assert not busy.sessions._write(str(files / "none" / "s.bajic"))
+    assert not busy.sessions.save_to(str(files / "none" / "s.bajic"))
     assert "Could not save the session" in told[0] and busy.sessions.path is None
 
 

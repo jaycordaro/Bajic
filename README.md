@@ -450,6 +450,57 @@ Tab completes commands, options and names, one step of a path at a time; if ther
 closes the list. Up and Down bring back earlier lines; they are not saved. A saved session has the log, but opening it
 runs nothing.
 
+The console also has the commands that connected programs may only use with `--edit`:
+
+| Command | |
+| --- | --- |
+| `reload` | reads the source again, and the recording if it has changed |
+| `waves open <file>` | opens another recording |
+| `waves remove <signal>` | removes a signal from the waves |
+| `save [file]` | saves the session: in its own file, or a new one |
+
+`waves list` shows which signals and cursors there are.
+
+## Let other programs connect
+
+A script or a language model can use the same commands in an open Bajic:
+```bash
+.venv/bin/python bajic.py rtl --waves sim.fst --listen-local           # ask, and move what the window shows
+.venv/bin/python bajic.py rtl --waves sim.fst --listen-local --edit    # and change the session
+```
+Or switch it on in the settings menu (the gear). Without that, nothing listens.
+
+- **Who:** only programs on this computer, on `127.0.0.1`, that know the port and the session key. The system chooses the
+  port; `--listen-local 5555` sets it. The key is new each time.
+- **How they learn both:** Bajic prints the name of a file in `~/.bajic` that only you can read. The settings menu can copy
+  its path, or the port and the key themselves. The key is in no log and no saved session.
+- **What they can do:** ask anything, `show`, `cursor` and `waves add`. With `--edit` also `reload`, `waves open`,
+  `waves remove` and `save`; otherwise these are refused. They cannot write to the source, or get its text.
+- **What you see:** the port and the number of programs in the status bar, and in the console what they move or change.
+- **When it ends:** when you switch it off, close the window, or open another design.
+
+Programs learn the names, connections and values in the design, and can pass them on. A language model may run on another
+company's computers.
+
+Requests and answers are lines of JSON, as in [JSON-RPC 2.0](https://www.jsonrpc.org/specification). This asks for a value;
+start it with the name of the file:
+```python
+import json, socket, sys
+
+bajic = json.load(open(sys.argv[1]))
+lines = socket.create_connection((bajic["host"], bajic["port"])).makefile("rw", encoding="utf-8")
+
+def ask(method, **params):
+    print(json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}), file=lines, flush=True)
+    return json.loads(lines.readline())
+
+ask("session.authenticate", key=bajic["key"], client="my script")
+print(ask("wave.value", signal="pipe.q", at="60ns"))
+```
+`command.list` describes the methods and their parameters. Each answer has a `revision`; a request that gives one is refused
+if the design or the recording has changed since. Keep the connection open until the answer is there: closing it stops the
+work. There can be four programs at a time, and an answer may take 30 seconds.
+
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -483,6 +534,7 @@ plane tab from RTL.
 - `bajic.py` is the window, and `cli.py` the arguments and the commands without a window
 - `commands.py` has the commands with their parameters and errors, `queries.py` does what they say, and
   `command_text.py` writes the results for people; `command_line.py` is the console with its input line
+- `remote.py` lets other programs connect: the socket, the key and its file; `remote_view.py` runs what they ask for
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel
