@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-7 of 30 merged, 2 begun (the first part of P26 is merged, P09 is on a branch), 21 not started. Last checked on 29 December 2026.
+7 of 30 merged, 2 begun (the first part of P26 is merged, P09 is in an open pull request), 21 not started. Last checked on 29 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -24,7 +24,7 @@ A feature gets four ticks, in this order:
 | [P06](docs/roadmap-spec.md#p06) | RTL structural lint overlays | ✅ | ✅ | ✅ | ✅ | [#13](https://github.com/jaycordaro/Bajic/pull/13) |
 | [P07](docs/roadmap-spec.md#p07) | Saved debug sessions | ✅ | ✅ | ✅ | ✅ | [#15](https://github.com/jaycordaro/Bajic/pull/15) |
 | [P08](docs/roadmap-spec.md#p08) | Reset domain analysis (RDC) | – | – | – | – | builds on P03 |
-| [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | – | branch `feature/commands` |
+| [P09](docs/roadmap-spec.md#p09) | Shared command-line and interactive console interface | ✅ | ✅ | ✅ | – | [#18](https://github.com/jaycordaro/Bajic/pull/18) |
 | [P10](docs/roadmap-spec.md#p10) | Localhost-only socket API for LLMs and external programs | – | – | – | – | builds on P09 |
 | [P11](docs/roadmap-spec.md#p11) | Native MCP server | – | – | – | – | builds on P10 |
 | [P12](docs/roadmap-spec.md#p12) | Critical path visualization | – | – | – | – | builds on estimates |
@@ -85,7 +85,7 @@ More systems, and jobs with native Yosys, Verilator or asm2rtl, stay in P26 for 
 - [x] `show`, `cursor`, `waves add`
 - [x] The acceptance checks in P09.4 for the console
 - [x] Commit
-- [ ] Open the pull request
+- [x] Open the pull request ([#18](https://github.com/jaycordaro/Bajic/pull/18))
 - [ ] Merge
 
 Tests on Linux are still to come. Some X traces in a large recording take up to 7 seconds.
