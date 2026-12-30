@@ -4,8 +4,9 @@
     python bajic.py [folder, .sv/.v files or .f file lists] [-D NAME[=VALUE]] [-I DIR]
                         [--lib FILE.lib] [--waves FILE.vcd or .fst]
     python bajic.py SESSION.bajic [--waves FILE.vcd or .fst]
+
+With --command "..." it answers in the terminal instead of opening a window; see cli.py.
 """
-import argparse
 import html
 import os
 import sys
@@ -13,6 +14,11 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import cli
+
+if __name__ == "__main__":
+    cli.run_commands()                           # before Qt, which a server may not have
 
 from PyQt6.QtCore import QEvent, QProcess, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QFont, QKeySequence
@@ -23,10 +29,13 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QInp
 
 import active
 import asm_link
+import command_text
+import commands
 import estimate
 import flow
 import liberty
 import model
+import queries
 import search
 import session
 import theme
@@ -145,6 +154,9 @@ class Window(QMainWindow):
         self.messages = MessageView(self.source.editor.font(), self.colors, self.waves,
                                     self.flow_view, self.clock_view, self.activity_view, self.lint_view)
         self.messages.cleared.connect(self._cleared)
+        self.messages.console.line.entered.connect(self.command)
+        self.messages.console.line.complete = lambda text: commands.complete(self.context(), text)
+        self._context, self._serial = None, 0    # queries.Context, once a command needs it
         self.waves.window_wanted.connect(self._move_waves)
         self.messages.moved.connect(self._tab_moved)
         self.traces = self.messages.traces
@@ -862,6 +874,8 @@ class Window(QMainWindow):
             self.messages.hide()
         else:
             self.messages.open(tab)
+            if tab is self.messages.console:
+                tab.setFocus()                   # to type a command
 
     def choose_waves(self):
         start = str(Path(self.dump.path).parent) if self.dump else ""
@@ -925,6 +939,8 @@ class Window(QMainWindow):
     def _link(self):
         """Connect the design and the dump, after a change of either."""
         self._noted = {}
+        self._context = None
+        self._serial += 1
         self.flow_view.clear()                   # it refers to the old ones
         self.activity = None
         self.activity_view.clear()
@@ -976,6 +992,64 @@ class Window(QMainWindow):
             self.scopes[top.path] = path
             self._link()
             self.draw()
+
+    # ---- commands in the console
+    def context(self):
+        """What the commands work on: the design and the recording that are open now."""
+        if self._context is None:
+            base = os.getcwd()
+            if self.design:                      # files are named from here, or from where they all are
+                folders = {os.path.dirname(f) for f in self.design.files}
+                if not all(Path(f).is_relative_to(os.path.realpath(base)) for f in folders):
+                    try:
+                        base = os.path.commonpath(folders)
+                    except ValueError:           # on several drives
+                        pass
+            self._context = queries.Context(
+                self.design, self.dump if self.link else None, window=self, base=base, link=self.link,
+                tracer=self.tracer if self.design else None, finder=self.nav.finder, serial=self._serial)
+        return self._context
+
+    def command(self, line):
+        """Run a line that was typed in the console, and log it with its result."""
+        log = self.messages.log
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.info.blockSignals(True)             # what it says would come twice
+        try:
+            name, params = commands.parse(line)
+            context, command = self.context(), commands.COMMANDS[name]
+            if "at" not in params and context.dump and any(p.name == "at" and p.option for p in command.params):
+                params["at"] = context.time_text(self.waves.cursor)
+                line = commands.write(name, params)      # so that it means the same later on
+            log(f"> {line}", again=True)
+            line = ""
+            self.messages.console.log.repaint()          # some take a while
+            log(*self._answer(command_text.show(name, commands.run(context, name, params))), again=True)
+        except commands.CommandError as e:
+            if line:
+                log(f"> {line}", again=True)
+            log(e.message, e.more.get("candidates", ()), error=True, again=True)
+        finally:
+            self.info.blockSignals(False)
+            QApplication.restoreOverrideCursor()
+
+    @staticmethod
+    def _answer(text):
+        first, *rest = text.split("\n")
+        return first, rest
+
+    def reveal(self, entry):
+        self.open_entry(entry)
+
+    def move_cursor(self, time):
+        self.waves.canvas.set_cursor(time, reveal=True)
+        return self.waves.cursor
+
+    def add_waves(self, symbol, signals):
+        """The paths that were not in the waves yet."""
+        there = {r.path for r in self.waves.rows}
+        self.waves.add([Row(s.path, s, symbol.hierarchicalPath) for s in signals])
+        return [s.path for s in signals if s.path not in there]
 
     def _ports(self, module):
         """The symbols behind the ports of a module."""
@@ -1541,17 +1615,9 @@ class Window(QMainWindow):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Browse a SystemVerilog codebase as block diagrams.")
-    p.add_argument("paths", nargs="*", help="folders, .sv/.v files or .f file lists; or one saved session (.bajic)")
-    p.add_argument("-D", dest="defines", action="append", default=[], metavar="NAME[=VALUE]")
-    p.add_argument("-I", dest="incdirs", action="append", default=[], metavar="DIR")
-    p.add_argument("--lib", dest="library", action="append", default=[], metavar="FILE",
-                   help="a cell library (.lib) for the area in the estimates")
-    p.add_argument("--waves", metavar="FILE", help="a VCD or FST file recorded by a simulation")
-    args = p.parse_args()
-    saved = any(str(f).lower().endswith(session.SUFFIX) for f in args.paths)
-    if saved and (len(args.paths) > 1 or args.defines or args.incdirs or args.library):
-        p.error("a session names its own files, -D, -I and --lib; only --waves can be given with it")
+    cli.run_commands()                           # which leaves, if there are any
+    args = cli.arguments()
+    saved = args.saved
     app = QApplication(sys.argv[:1])
     theme.apply()
     window = Window(args.defines, args.incdirs)
@@ -1566,9 +1632,7 @@ def main():
     if args.waves and not saved:
         window.open_waves(args.waves)
     code = app.exec()
-    # Leave without tearing down slang's object graph, which prints pages of leak warnings.
-    sys.stdout.flush()
-    os._exit(code)
+    cli.leave(code)
 
 
 if __name__ == "__main__":

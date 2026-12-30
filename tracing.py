@@ -36,6 +36,13 @@ class Hit:
     text: str                # that source line
     box: str = None          # path of the instance, if the place is a port connection
     code: bool = False       # whether it is in an assign, a procedure, a gate or a declaration
+    symbol: object = field(default=None, repr=False, compare=False)      # of the signal, if it is code
+    bits: tuple = field(default=None, compare=False)                     # of the signal
+
+    @property
+    def range(self):
+        """The bits as the signal declares them: "[7:0]", or "" for a single one or if not known."""
+        return range_text(self.symbol, self.bits) if self.symbol is not None else ""
 
 
 @dataclass
@@ -47,6 +54,7 @@ class Code:
     key: tuple               # of the signal, as it is known there
     signal: str
     bits: tuple              # the traced bits of that signal
+    symbol: object = None    # of that signal
 
 
 @dataclass
@@ -154,6 +162,19 @@ def _select_name(symbol, bits=None):
             lo, hi, type_ = lo - first * size, hi - first * size, inner.canonicalType
             continue
         return path if lo == 0 and hi == _size(type_) - 1 else f"{path}[{hi}:{lo}]"
+
+
+def range_text(symbol, bits=None):
+    """Bits of a signal, or all of them, as in its declaration: "[7:0]", "[3]", or "" if it has one bit."""
+    type_, size = symbol.type.canonicalType, _size(symbol.type)
+    if bits is not None and _overlap(bits, (0, size - 1)):
+        path = symbol.hierarchicalPath
+        name = _select_name(symbol, _overlap(bits, (0, size - 1))) if size < math.inf else path
+        if name != path:
+            return name[len(path):]
+    if type_.hasFixedRange and (type_.isArray or type_.isIntegral and size > 1):
+        return f"[{type_.fixedRange.left}:{type_.fixedRange.right}]"
+    return ""
 
 
 def _owner(symbol):
@@ -452,16 +473,19 @@ class Tracer:
     def trace(self, symbols, direction, bits=WHOLE):
         """`symbols`: signals, interface instances or arrays of them. `bits`: (lowest, highest)."""
         drivers = direction == DRIVERS
-        result, known, seen, code = Result(), set(), set(), set()
+        result, known, seen, code = Result(), {}, set(), set()
         queue = deque((s, bits) for s in _signals(symbols))
 
-        def hit(module, kind, signal, loc, box=None, code=False):
+        def hit(module, kind, signal, loc, box=None, symbol=None, bits=None):
             where = self.design.locate(loc)
             same = module.path, kind, signal, where, box
             if same not in known:
-                known.add(same)
-                result.hits.append(Hit(module, kind, signal, where, self._line(where), box,
-                                       code))
+                known[same] = Hit(module, kind, signal, where, self._line(where), box,
+                                  symbol is not None, symbol, bits)
+                result.hits.append(known[same])
+            elif bits:                           # more bits on the same line
+                before = known[same].bits
+                known[same].bits = min(before[0], bits[0]), max(before[1], bits[1])
 
         while queue:
             if len(result.hits) >= LIMIT:
@@ -483,11 +507,11 @@ class Tracer:
             for body in bodies:
                 for u in body.uses.get(key, ()):
                     if u.write == drivers and _overlap(u.bits, bits):
-                        hit(body.module, u.kind, u.signal, u.loc, u.box, code=True)
+                        hit(body.module, u.kind, u.signal, u.loc, u.box, symbol, _overlap(u.bits, bits))
                         same = body.module.path, u.node.location.offset, id(u.node), key, bits
                         if same not in code:
                             code.add(same)
-                            result.code.append(Code(body, u.node, u.kind, key, u.signal, bits))
+                            result.code.append(Code(body, u.node, u.kind, key, u.signal, bits, symbol))
                 for c, piece in body.by_signal.get(key, ()):
                     inner = piece.inward(bits)
                     if inner is None or c.dir == (_IN if drivers else _OUT):

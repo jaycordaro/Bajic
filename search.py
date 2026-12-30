@@ -40,7 +40,13 @@ class Finder:
         self.design = design
         self._entries = None
 
-    def find(self, text, near=""):
+    def entries(self):
+        """Every Entry, in no particular order."""
+        if self._entries is None:
+            self._entries = self._read()
+        return self._entries
+
+    def find(self, text, near="", limit=None):
         """([Entry], how many there are in all), best first. `*` and `?` are wildcards.
 
         With a dot, `text` is looked for in full paths. The places of an entry are sorted by how
@@ -48,12 +54,10 @@ class Finder:
         text = text.strip()
         if not text:
             return [], 0
-        if self._entries is None:
-            self._entries = self._read()
         wanted, dotted = _pattern(text), "." in text
         tail = _pattern(text.rpartition(".")[2])
         found = []
-        for e in self._entries:
+        for e in self.entries():
             places = e.places
             m = wanted.search(e.name)
             if m is None and dotted and e.kind != MODULE and (tail.search(e.name)):
@@ -72,7 +76,7 @@ class Finder:
         found.sort(key=lambda f: f[0])
         return [Entry(e.kind, e.name, e.module,
                       sorted(places, key=lambda p: -_shared(p.path, near)), e.definition)
-                for _, e, places in found[:LIMIT]], len(found)
+                for _, e, places in found[:limit or LIMIT]], len(found)
 
     @staticmethod
     def _ends(entry, place, wanted, tail):

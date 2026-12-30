@@ -398,6 +398,58 @@ Only Cmd+S saves; nothing is saved by itself. If just the note has changed, Baji
   the folders you opened (`~` stands for your home folder): think of that before you share it. "Clear" in the console
   before saving leaves the old log out.
 
+## Commands in the terminal
+
+With `--command`, Bajic answers in the terminal and opens no window. It needs no display then, so it also works in
+scripts and on servers.
+
+    python bajic.py tests/data/pipe.sv --waves tests/data/pipe.vcd --command "value pipe.q --at 60ns"
+    pipe.q[3:0] = 4'b0111 at 60 ns (last change 45 ns)
+
+| Command | |
+| --- | --- |
+| `help`, `help trace x` | all commands, or one |
+| `design info` | top modules, files, the recording |
+| `find <pattern>` | modules, instances and signals by name; `*` and `?` are wildcards |
+| `signal info <signal>` | type, direction, declaration |
+| `value <signal> --at <time>` | the value and its last change; `--before` reads it right before that time |
+| `trace drivers <signal>`, `trace loads <signal>` | the code that writes or reads it |
+| `trace active <signal> --at <time>` | the code that gave it that value |
+| `trace temporal <signal> --at <time>` | back through registers and logic; `--max-steps` is usually 30 |
+| `trace x <signal> --at <time>` | where an X or Z comes from; `--nearest` goes to the nearest time that has one |
+
+- A signal is its full path in the design, or the end of it if that is unique: `u_fetch.irq`. `[3]`, `[7:4]` or `.field`
+  takes a part. A time needs its unit: `60ns`, `1.25us`.
+- `--command` can be given again. The commands run in order and stop at the first that fails.
+- `--format json` writes one line of JSON for each command, with `{"error": {"code": ..., "message": ...}}` for one that
+  failed. `revision` stands for exactly this source and recording. Messages go to stderr.
+- A trace says how sure it is: `confirmed`, `possible` (something was not recorded, or the code gives another value) or
+  `unresolved`. `truncated` means that there is more.
+- A saved session can be given instead of the files: `python bajic.py uart_bug.bajic --command "design info"`.
+
+| Exit code | |
+| --- | --- |
+| 0 | all commands were answered; finding nothing is an answer too |
+| 2 | a command, argument or time is wrong |
+| 3 | no such signal or value, or no design or recording is open |
+| 4 | a file cannot be used, or the analysis failed |
+| 130 | interrupted |
+
+## Commands in the console
+
+The same commands can be typed below the log in the Console tab. There, `--at` can be left out: the time is that of the
+selected cursor in the waves, and the log shows which one it was. Three more commands change what the window shows:
+
+| Command | |
+| --- | --- |
+| `show <path>` | opens an instance or a signal in the diagram and the source |
+| `cursor <time>` | moves the selected cursor |
+| `waves add <signal>` | adds a signal to the waves, once |
+
+Tab completes commands, options and names, one step of a path at a time; if there are several, it lists them, and Escape
+closes the list. Up and Down bring back earlier lines; they are not saved. A saved session has the log, but opening it
+runs nothing.
+
 ## View as ASM + datapath
 
 The option appears when an asm2rtl folder is found beside this one, in your home folder, or where the
@@ -428,7 +480,9 @@ plane tab from RTL.
 - `source_index.py` finds what a name in the source stands for
 - `search.py` finds names
 - `nav_view.py` is the panel with the tree
-- `bajic.py` is the window
+- `bajic.py` is the window, and `cli.py` the arguments and the commands without a window
+- `commands.py` has the commands with their parameters and errors, `queries.py` does what they say, and
+  `command_text.py` writes the results for people; `command_line.py` is the console with its input line
 - `asm_link.py` starts asm2rtl
 - `yosys_link.py` runs Yosys and `netlist.py` turns its result into a schematic
 - `estimate.py` counts gates and finds the deepest path, and `estimate_view.py` is their panel

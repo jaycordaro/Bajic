@@ -42,6 +42,7 @@ class Read:
     to: tuple
     exact: bool              # the bits correspond one to one
     control: bool = False    # they chose what was written: a condition or an index
+    index: bool = False      # an index
 
 
 @dataclass
@@ -51,6 +52,7 @@ class Feed:
     bits: tuple              # the ones that were read
     time: int                # when they were read; -1 if before the start
     control: bool
+    index: bool = False
 
 
 @dataclass
@@ -69,6 +71,16 @@ class Answer:
     unknown: bool = False    # the code itself gives X
     conflict: bool = False   # two drivers give different values
     code: list = field(default_factory=list)     # tracing.Code of all drivers
+    ran: bool = False        # whether all code that matters could be run; if not, `sure` is by elimination
+    lacking: list = field(default_factory=list)  # like `missing`, but also if there is only one driver
+    guess: bool = False      # the hits are all drivers, as none was seen to write
+
+    @property
+    def certainty(self):
+        """How well the hits explain the value: "confirmed", "possible" or "unresolved"."""
+        if not self.hits or self.guess:
+            return "unresolved"
+        return "confirmed" if self.sure and self.ran and not self.differs else "possible"
 
 
 @dataclass
@@ -336,7 +348,7 @@ class _Run(_Body):
                           [e.left, e.right] if e.kind == X.RangeSelect else []):
                     self._collect(i, to, False, index)
                 e = e.value
-            found += [replace(r, control=True) for r in index]
+            found += [replace(r, control=True, index=True) for r in index]
         elif k == X.Concatenation and exact and e.type.isIntegral:
             at = to[0]
             for o in reversed(e.operands):
@@ -352,7 +364,7 @@ class _Run(_Body):
                     found.append(_narrow(r, both))
             if size < width and e.operand.type.isSigned:         # copies of the sign
                 sign = to[0] + size - 1
-                found += [Read(r.symbol, r.key, r.bits, (sign + 1, to[1]), False, r.control)
+                found += [Read(r.symbol, r.key, r.bits, (sign + 1, to[1]), False, r.control, r.index)
                           for r in (_narrow(r, (sign, sign)) for r in inner
                                     if _overlap(r.to, (sign, sign)))]
         elif k == X.ConditionalOp:
@@ -364,7 +376,7 @@ class _Run(_Body):
                 own = []
                 self._collect(c.expr, to, False, own)
                 # Without a choice, the condition decides whether the bits are known.
-                found += [replace(r, control=len(chosen) == 1) for r in own]
+                found += [replace(r, control=len(chosen) == 1, index=False) for r in own]
             for o in chosen:
                 self._collect(o, to, exact, found)
         elif k == X.UnaryOp and e.op == U.BitwiseNot:
@@ -417,7 +429,7 @@ class _Run(_Body):
             elif both := _overlap(r.to, (low, low + size)):
                 r = _narrow(r, both)
                 w.reads.append(replace(r, to=tuple(b - low + w.bits[0] for b in both)))
-        w.reads += [replace(r, to=w.bits, exact=False, control=True)
+        w.reads += [replace(r, to=w.bits, exact=False, control=True, index=False)
                     for around in self.path for r in around]
 
     def _skip(self, reads, *statements):
@@ -709,7 +721,7 @@ class _Run(_Body):
 
 
 def _distinct(reads):
-    return list({(r.key, r.bits, r.to, r.exact, r.control): r for r in reads}.values())
+    return list({(r.key, r.bits, r.to, r.exact, r.control, r.index): r for r in reads}.values())
 
 
 def _narrow(read, to):
@@ -808,7 +820,7 @@ class Finder:
                 for w in found:
                     where = self.tracer.design.locate(w.loc)
                     self._add(answer, Hit(c.body.module, c.kind, c.signal, where,
-                                          self.tracer._line(where)))
+                                          self.tracer._line(where), symbol=w.symbol, bits=w.bits))
                     if at is not None:
                         edges.append(at)
                     if feeds and w.run is not None:
@@ -818,7 +830,7 @@ class Finder:
                         self._feed(answer, w.run, w.reads, ends)
                         after = next(j for j, x in enumerate(w.run.writes) if x is w)
                         self._feed(answer, w.run, [      # what could have replaced it, but did not
-                            replace(r, to=ends, exact=False, control=True)
+                            replace(r, to=ends, exact=False, control=True, index=False)
                             for before, key, bits, reads in w.run.skipped
                             if before > after and key == w.key and _overlap(bits, ends)
                             for r in reads], ends)
@@ -836,7 +848,9 @@ class Finder:
                                 self._compare(answer, w, bits[0] - asked[0], new)
                                 break
         answer.sure = bool(answer.hits) and (sure or len(answer.hits) == 1)
+        answer.ran, answer.lacking = sure, list(answer.missing)
         if not answer.hits:
+            answer.guess = True
             answer.hits = self.tracer.trace([symbol], DRIVERS).hits
         if answer.sure:
             answer.missing.clear()
@@ -860,10 +874,11 @@ class Finder:
                 if f.time == time and _key(f.symbol) == r.key \
                         and f.bits[0] <= r.bits[1] + 1 and r.bits[0] <= f.bits[1] + 1:
                     f.bits = min(f.bits[0], r.bits[0]), max(f.bits[1], r.bits[1])
+                    f.index = f.index and r.index
                     f.control = f.control and r.control
                     break
             else:
-                answer.feeds.append(Feed(r.symbol, r.bits, time, r.control))
+                answer.feeds.append(Feed(r.symbol, r.bits, time, r.control, r.index))
 
     def why_missing(self, path):
         """Why the value of a signal in Answer.missing cannot be used."""
@@ -925,7 +940,7 @@ class Finder:
     @staticmethod
     def _all(c):
         """Every write of the signal in code that cannot be run."""
-        return [_Write(None, u.key, u.bits, False, None, u.loc, False) for u in c.body.uses[c.key]
+        return [_Write(c.symbol, u.key, u.bits, False, None, u.loc, False) for u in c.body.uses[c.key]
                 if u.write and u.node is c.node and _overlap(u.bits, c.bits)]
 
     # ---- one procedure

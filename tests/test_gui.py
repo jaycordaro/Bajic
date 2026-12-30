@@ -294,7 +294,7 @@ def test_trace_list_follows_changed_source(window, tmp_path):
 
 
 def test_console_logs_what_happens(window):
-    console = window.messages.console
+    console = window.messages.console.log
     text = console.toPlainText()
     assert f"Open {SOC}" in text and "Read " in text
     click(window, "u_cpu")
