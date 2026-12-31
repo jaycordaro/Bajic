@@ -78,7 +78,7 @@ class ClockView(QWidget):
         self.list = self._tree(["From", "To", "How it crosses", "Line", "Inside"])
         self.list.itemClicked.connect(self._choose)
         self.list.currentItemChanged.connect(self._explain)
-        self.about = QLabel(_ABOUT, wordWrap=True)
+        self.about = QLabel(_ABOUT, textFormat=Qt.TextFormat.RichText, wordWrap=True)
         self.about.setContentsMargins(10, 4, 10, 6)
         both = QSplitter()
         both.addWidget(self.domains)

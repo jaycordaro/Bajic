@@ -5,9 +5,9 @@
         m.watch(link).at(time)                   # Seen: the state, and the transition that led to it
 
 A state machine is a machine which has a limited number of states and is in exactly one state at a time.
-A state machine rquires memory; its state is contained in a register whose next value depends on its own value. 
+A state machine requires memory; its state is contained in a register whose next value depends on its own value.
 For each state, the clocked code is followed with the register at that value, and the code of the next-state signal
-if there is one. What is not decided by the state becomes a condition. 
+if there is one. What is not decided by the state becomes a condition.
 Later assignments replace earlier ones, as they do in the code.
 
 No Qt in here.

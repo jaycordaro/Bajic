@@ -115,7 +115,7 @@ class ActivityView(QWidget):
             self.lists.addTab(tree, "")
         self.stuck.currentItemChanged.connect(lambda *_: self._explain())
         self.lists.currentChanged.connect(lambda _: self._explain())
-        self.about = QLabel(wordWrap=True)
+        self.about = QLabel(textFormat=Qt.TextFormat.RichText, wordWrap=True)
         self.about.setContentsMargins(10, 4, 10, 6)
         both = QSplitter()
         both.addWidget(self.modules)

@@ -12,7 +12,7 @@ A feature gets four ticks, in this order:
 
 ## Status
 
-12 of 31 merged, 2 begun (the first part of P26 is merged, P31 is in an open pull request), 17 not started. Last checked on 30 December 2026.
+13 of 31 merged, 1 begun (the first part of P26 is merged), 17 not started. Last checked on 30 December 2026.
 
 | | Feature | Implemented | Verified | Committed | Merged | Where |
 |---|---|:---:|:---:|:---:|:---:|---|
@@ -46,7 +46,7 @@ A feature gets four ticks, in this order:
 | [P28](docs/roadmap-spec.md#p28) | Performance benchmarks | – | – | – | – |  |
 | [P29](docs/roadmap-spec.md#p29) | Standalone application distribution | – | – | – | – |  |
 | [P30](docs/roadmap-spec.md#p30) | Command-line analysis reports | – | – | – | – | builds on P09 |
-| P31 | PySide6 instead of PyQt6, for release 1.0 | ✅ | – | ✅ | – | [#23](https://github.com/jaycordaro/Bajic/pull/23); not in the specification |
+| P31 | PySide6 instead of PyQt6, for release 1.0 | ✅ | – | ✅ | ✅ | [#23](https://github.com/jaycordaro/Bajic/pull/23); not in the specification |
 
 Also merged, but not a feature in the list: native Yosys, and designs in `/tmp` on Linux ([#14](https://github.com/jaycordaro/Bajic/pull/14)).
 
@@ -165,10 +165,10 @@ commercial licence.
 - [x] A window that is closed shows no more messages, as PySide6 keeps it in memory
 - [x] All tests pass on macOS, and the pictures are the same as with PyQt6
 - [ ] Try it by hand: menus, file dialogs, the separate waves window, dark mode, sessions
-- [ ] The tests pass on Linux
+- [x] The tests pass on Linux
 - [x] Commit
 - [x] Open the pull request ([#23](https://github.com/jaycordaro/Bajic/pull/23))
-- [ ] Merge
+- [x] Merge
 
 ### 9. P08: reset domains, with P18: register inventory
 
