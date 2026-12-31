@@ -35,6 +35,9 @@ class Status(QLabel):
     """The label in the status bar. What it says is passed on, without formatting."""
     said = Signal(str)
 
+    def __init__(self):
+        super().__init__(textFormat=Qt.TextFormat.RichText)      # or Qt guesses, and may show "&lt;" as it is
+
     def setText(self, text):
         super().setText(text)
         plain = " ".join(html.unescape(re.sub(r"</?b>", "", text)).split())

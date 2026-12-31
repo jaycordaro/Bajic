@@ -41,7 +41,7 @@ class EstimateView(QWidget):
         self.list.itemExpanded.connect(lambda _: self.list.resizeColumnToContents(0))
         self.list.itemClicked.connect(self._choose)
         self.list.itemActivated.connect(self._choose)
-        self.about = QLabel(wordWrap=True)
+        self.about = QLabel(textFormat=Qt.TextFormat.RichText, wordWrap=True)
         self.about.setContentsMargins(10, 4, 10, 6)
         bar = QHBoxLayout()
         bar.setContentsMargins(10, 4, 6, 4)

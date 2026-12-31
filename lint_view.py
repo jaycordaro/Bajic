@@ -69,7 +69,7 @@ class LintView(QWidget):
         self.list.setFrameShape(QTreeWidget.Shape.NoFrame)
         self.list.itemClicked.connect(self._choose)
         self.list.currentItemChanged.connect(self._explain)
-        self.about = QLabel(_ABOUT, wordWrap=True)
+        self.about = QLabel(_ABOUT, textFormat=Qt.TextFormat.RichText, wordWrap=True)
         self.about.setContentsMargins(10, 4, 10, 6)
         self.about.setOpenExternalLinks(True)
         bar = QHBoxLayout()

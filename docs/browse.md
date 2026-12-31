@@ -18,6 +18,7 @@ Follow the bus between the CPU and UART. A thick wire represents an interface. C
 | Grey, dashed: no source found | shows the line where it is instantiated |
 
 The yellow box stands for the module's own `always` and `assign` code, so signals that pass through it
+have somewhere to go.
 
 - Click a wire to highlight it and list what it connects. Hover for a tooltip.
 - Right-click a box for its RTL or the place where it is instantiated.

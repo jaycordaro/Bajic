@@ -1,5 +1,7 @@
 # Bajic
 
+![Bajić: open-source RTL analysis, design and debugging tool](images/logo.png)
+
 Bajic is an open-source SystemVerilog browser and debugger for FPGA and ASIC engineers. Explore an unfamiliar design, follow a signal through module ports, or load a VCD or FST recording to find the assignment that produced a value.
 
 **Why did `mix.v.q` become `0x67` at 25 ns?**

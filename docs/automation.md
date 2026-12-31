@@ -106,6 +106,12 @@ Or switch it on in the settings menu (the gear). Without that, nothing listens.
 - **What you see:** the port and the number of programs in the status bar, and in the console what they move or change.
 - **When it ends:** when you switch it off, close the window, or open another design.
 
+To let connected programs also change the session, start Bajic with `--edit`:
+
+```bash
+.venv/bin/python bajic.py tests/data/pipe.sv --waves tests/data/pipe.vcd --listen-local --edit
+```
+
 | Interface | Default when listening | Additional operations with `--edit` |
 | --- | --- | --- |
 | Local socket | Query, trace, show signals, move cursors, add waves | Reload RTL, open a recording, remove waves, save the session |

@@ -251,6 +251,13 @@ def test_back_to_standard_colours(window):
     assert window.activity_action.isChecked()
 
 
+def test_escaped_text_is_shown_as_written(window):
+    """Qt takes text for HTML only if it finds a tag in it; "a counter&#x27;s" has none."""
+    for label in (window.info, window.activity_view.about, window.clock_view.about, window.lint_view.about,
+                  window.estimate_view.about):
+        assert label.textFormat() == Qt.TextFormat.RichText
+
+
 def test_lists_and_clicks(window):
     window.open_waves(str(DATA / "busy.vcd"))
     window.activity_action.setChecked(True)
